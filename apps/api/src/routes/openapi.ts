@@ -17,7 +17,17 @@ export const openApiDocument = {
     '/health': { get: { summary: 'Liveness', responses: { '200': { description: 'Process is running' } } } },
     '/ready': { get: { summary: 'Database readiness', responses: { '200': { description: 'Ready' }, '503': { description: 'Database unavailable' } } } },
     '/auth/me': { get: { summary: 'Current user', security: [{ bearerAuth: [] }], responses: { '200': { description: 'User profile' }, '401': { description: 'Unauthorized' } } } },
-    '/users': { get: { summary: 'List users (admin)', security: [{ bearerAuth: [] }], responses: { '200': { description: 'Users' }, '403': { description: 'Forbidden' } } } },
+    '/users': {
+      get: { summary: 'List users (admin)', security: [{ bearerAuth: [] }], responses: { '200': { description: 'Users' }, '403': { description: 'Forbidden' } } },
+      post: { summary: 'Create internal user account (admin)', security: [{ bearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username', 'password'], properties: { username: { type: 'string' }, password: { type: 'string', minLength: 6 }, role: { type: 'string', enum: ['member', 'admin'] }, teacher: { type: 'boolean' } } } } } }, responses: { '201': { description: 'Created user' }, '403': { description: 'Forbidden' }, '409': { description: 'Username already exists' } } },
+    },
+    '/users/me/password': {
+      put: { summary: 'Change current user password', security: [{ bearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['currentPassword', 'newPassword'], properties: { currentPassword: { type: 'string' }, newPassword: { type: 'string', minLength: 6 } } } } } }, responses: { '200': { description: 'Password changed' }, '400': { description: 'Current password incorrect or invalid input' } } },
+    },
+    '/users/{id}': {
+      patch: { summary: 'Update user account or reset password (admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { username: { type: 'string' }, role: { type: 'string', enum: ['member', 'admin'] }, teacher: { type: 'boolean' }, password: { type: 'string', minLength: 6 } } } } } }, responses: { '200': { description: 'Updated user' }, '403': { description: 'Forbidden' }, '404': { description: 'User not found' }, '409': { description: 'Username already exists' } } },
+      delete: { summary: 'Delete internal user account (admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '204': { description: 'Deleted' }, '403': { description: 'Forbidden' }, '404': { description: 'User not found' }, '409': { description: 'User has owned resources or audit history' } } },
+    },
     '/users/{id}/teacher-role': { put: { summary: 'Grant or revoke teacher role (admin)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } } } } }, responses: { '200': { description: 'Role updated' }, '403': { description: 'Forbidden' }, '404': { description: 'User not found' } } } },
     '/classrooms': {
       get: { summary: 'List owned and joined classrooms', security: [{ bearerAuth: [] }], responses: { '200': { description: 'Classrooms' } } },

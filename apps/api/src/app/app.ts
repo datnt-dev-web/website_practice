@@ -15,6 +15,7 @@ import { DemoItemService } from '../modules/demo-items/application/demo-item-ser
 import { SequelizeDemoItemRepository } from '../modules/demo-items/infrastructure/sequelize-demo-item-repository.js';
 import { demoItemRoutes } from '../modules/demo-items/presentation/routes.js';
 import { userRoutes } from '../modules/users/presentation/routes.js';
+import type { UserManagementService } from '../modules/users/application/user-management-service.js';
 import { ClassroomService } from '../modules/classrooms/application/classroom-service.js';
 import { SequelizeClassroomRepository } from '../modules/classrooms/infrastructure/sequelize-classroom-repository.js';
 import { classroomRoutes } from '../modules/classrooms/presentation/routes.js';
@@ -26,7 +27,7 @@ import { SequelizeAlgorithmRepository } from '../modules/algorithms/infrastructu
 import { algorithmRoutes } from '../modules/algorithms/presentation/routes.js';
 import { openApiDocument } from '../routes/openapi.js';
 
-export function createApp(options: { database?: Sequelize; auth?: RequestHandler; items?: DemoItemService; classrooms?: ClassroomService; problems?: ProblemService; algorithms?: AlgorithmService } = {}) {
+export function createApp(options: { database?: Sequelize; auth?: RequestHandler; items?: DemoItemService; users?: UserManagementService; classrooms?: ClassroomService; problems?: ProblemService; algorithms?: AlgorithmService } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
@@ -52,7 +53,7 @@ export function createApp(options: { database?: Sequelize; auth?: RequestHandler
   });
   const items = options.items ?? new DemoItemService(new SequelizeDemoItemRepository());
   app.use('/api/v1/demo-items', auth, demoItemRoutes(items));
-  app.use('/api/v1/users', auth, userRoutes(options.database));
+  app.use('/api/v1/users', auth, userRoutes(options.database, options.users));
   const classrooms = options.classrooms ?? new ClassroomService(new SequelizeClassroomRepository());
   app.use('/api/v1/classrooms', auth, classroomRoutes(classrooms));
   app.use('/api/v1/problems', auth, problemRoutes(options.problems ?? new ProblemService(new SequelizeProblemRepository())));
