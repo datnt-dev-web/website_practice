@@ -41,6 +41,7 @@ function repository(item = record): ProblemRepository {
     list: vi.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 12 })),
     find: vi.fn(async () => item), revision: vi.fn(async () => draft),
     assignedClassroomIds: vi.fn(async () => item.classroomId ? [item.classroomId] : []),
+    assignedClassroomTopics: vi.fn(async () => ({})),
     canMemberAccess: vi.fn(async (_id, userId) => userId === student.id),
     ownsClassroom: vi.fn(async (_id, userId) => userId === owner.id),
     activeClassroom: vi.fn(async () => true),

@@ -3,48 +3,130 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Input, Pagination, Result, Select, Space, Table, Tag } from 'antd';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Card, Empty, Input, Pagination, Result, Select, Space, Table, Tag } from 'antd';
 import { Plus } from 'lucide-react';
-import { type ProblemPage, type ProblemSummary, type UserSummary } from '@starter/shared';
+import type {
+  ClassroomTopicFilterInput,
+  ClassroomTopicFilterState,
+  ClassroomTopicOverview,
+  ProblemPage,
+  ProblemSummary,
+  UserSummary,
+} from '@starter/shared';
 import { PageHeader } from '@starter/ui';
-import { apiRequest } from '../../services/api';
 import { supabaseConfigured } from '../../lib/supabase/config';
+import { apiRequest } from '../../services/api';
 
 const difficultyNames = { easy: 'Dễ', medium: 'Trung bình', hard: 'Nâng cao' };
 const statusNames = { draft: 'Bản nháp', published: 'Đã xuất bản', archived: 'Đã lưu trữ' };
+const sortOptions = [
+  { value: 'order_asc', label: 'Thứ tự bài (tăng dần)' },
+  { value: 'order_desc', label: 'Thứ tự bài (giảm dần)' },
+  { value: 'updated_desc', label: 'Mới cập nhật' },
+  { value: 'difficulty_asc', label: 'Độ khó (Dễ → Khó)' },
+  { value: 'difficulty_desc', label: 'Độ khó (Khó → Dễ)' },
+];
+
+function topicFilterSelectValue(filter?: ClassroomTopicFilterState): string | undefined {
+  if (!filter || filter.mode === 'all') return undefined;
+  if (filter.mode === 'unassigned') return 'unassigned';
+  return filter.topicId ?? undefined;
+}
 
 export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boolean; classroomId?: string | undefined }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [localFilters, setLocalFilters] = useState({ search: '', topic: '', difficulty: '', page: '1' });
+  const queryClient = useQueryClient();
+  const { message } = App.useApp();
+  const [localFilters, setLocalFilters] = useState({ search: '', difficulty: '', sortBy: '', page: '1' });
 
-  const searchValue = classroomId ? localFilters.search : (searchParams.get('search') ?? '');
-  const topicValue = classroomId ? localFilters.topic : (searchParams.get('topic') ?? '');
-  const difficultyValue = classroomId ? localFilters.difficulty : (searchParams.get('difficulty') ?? '');
-  const pageValue = classroomId ? localFilters.page : (searchParams.get('page') ?? '1');
+  const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
+  const inClassroom = Boolean(classroomId);
+
+  const principal = useQuery({
+    queryKey: ['me'],
+    enabled: enabled && teacher,
+    queryFn: () => apiRequest<UserSummary>('/auth/me'),
+  });
+  const canTeach = principal.data?.data.roles.some((role) => role === 'teacher' || role === 'admin');
+
+  const topicOverview = useQuery({
+    queryKey: ['classroom-topics', classroomId],
+    enabled: enabled && inClassroom,
+    queryFn: () => apiRequest<ClassroomTopicOverview>(`/classrooms/${classroomId}/topics`),
+  });
+
+  const persistedTopicFilter = useQuery({
+    queryKey: ['classroom-topic-filter', classroomId],
+    enabled: enabled && inClassroom,
+    queryFn: () => apiRequest<ClassroomTopicFilterState>(`/classrooms/${classroomId}/topic-filter`),
+  });
+
+  const saveTopicFilter = useMutation({
+    mutationFn: (input: ClassroomTopicFilterInput) =>
+      apiRequest<ClassroomTopicFilterState>(`/classrooms/${classroomId}/topic-filter`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    onMutate: async (input) => {
+      if (!classroomId) return;
+      await queryClient.cancelQueries({ queryKey: ['classroom-topic-filter', classroomId] });
+      const previous = queryClient.getQueryData(['classroom-topic-filter', classroomId]);
+      queryClient.setQueryData(['classroom-topic-filter', classroomId], {
+        success: true,
+        data: {
+          mode: input.mode,
+          topicId: input.mode === 'topic' ? input.topicId : null,
+          searchText: input.searchText,
+        } satisfies ClassroomTopicFilterState,
+      });
+      setLocalFilters((current) => ({ ...current, page: '1' }));
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      if (classroomId && context?.previous) {
+        queryClient.setQueryData(['classroom-topic-filter', classroomId], context.previous);
+      }
+      void message.error(error.message);
+    },
+    onSuccess: ({ data }) => {
+      if (classroomId) {
+        queryClient.setQueryData(['classroom-topic-filter', classroomId], { success: true, data });
+      }
+    },
+  });
+
+  const currentClassroomFilter = persistedTopicFilter.data?.data;
+  const searchValue = inClassroom ? localFilters.search : (searchParams.get('search') ?? '');
+  const topicValue = inClassroom ? '' : (searchParams.get('topic') ?? '');
+  const topicIdValue = inClassroom ? (topicFilterSelectValue(currentClassroomFilter) ?? '') : '';
+  const difficultyValue = inClassroom ? localFilters.difficulty : (searchParams.get('difficulty') ?? '');
+  const sortByValue = inClassroom ? localFilters.sortBy : (searchParams.get('sortBy') ?? '');
+  const pageValue = inClassroom ? localFilters.page : (searchParams.get('page') ?? '1');
 
   const params = new URLSearchParams();
   if (teacher) params.set('mine', 'true');
   if (classroomId) params.set('classroomId', classroomId);
   if (searchValue) params.set('search', searchValue);
   if (topicValue) params.set('topic', topicValue);
+  if (topicIdValue) params.set('topicId', topicIdValue);
   if (difficultyValue) params.set('difficulty', difficultyValue);
+  if (sortByValue) params.set('sortBy', sortByValue);
   if (pageValue && pageValue !== '1') params.set('page', pageValue);
 
-  const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
-  const principal = useQuery({ queryKey: ['me'], enabled: enabled && teacher, queryFn: () => apiRequest<UserSummary>('/auth/me') });
-  const canTeach = principal.data?.data.roles.some((role) => role === 'teacher' || role === 'admin');
+  const filterReady = !inClassroom || Boolean(persistedTopicFilter.data) || Boolean(persistedTopicFilter.error);
   const problems = useQuery({
     queryKey: ['problems', params.toString()],
-    enabled: enabled && (!teacher || Boolean(canTeach)),
+    enabled: enabled && (!teacher || Boolean(canTeach)) && filterReady,
     queryFn: () => apiRequest<ProblemPage>(`/problems?${params.toString()}`),
   });
   const page = problems.data?.data;
 
-  function setFilter(key: 'search' | 'topic' | 'difficulty' | 'page', value: string) {
-    if (classroomId) {
+  function setFilter(key: 'search' | 'topic' | 'difficulty' | 'sortBy' | 'page', value: string) {
+    if (inClassroom) {
+      if (key === 'topic') return;
       setLocalFilters((current) => ({
         ...current,
         [key]: value,
@@ -58,10 +140,32 @@ export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boo
     router.replace(`${pathname}${next.size ? `?${next.toString()}` : ''}`);
   }
 
+  function selectClassroomTopic(nextValue: string | undefined) {
+    if (!nextValue) {
+      saveTopicFilter.mutate({ mode: 'all', topicId: null, searchText: '' });
+      return;
+    }
+    if (nextValue === 'unassigned') {
+      saveTopicFilter.mutate({ mode: 'unassigned', topicId: null, searchText: '' });
+      return;
+    }
+    saveTopicFilter.mutate({ mode: 'topic', topicId: nextValue, searchText: '' });
+  }
+
   function problemHref(item: ProblemSummary) {
     if (teacher) return `/teacher/problems/${item.id}`;
     return classroomId ? `/problems/${item.slug}?classroomId=${encodeURIComponent(classroomId)}` : `/problems/${item.slug}`;
   }
+
+  const topicOptions = [
+    ...(topicOverview.data?.data.topics ?? []).map((topic) => ({
+      value: topic.id,
+      label: `${topic.name} (${topic.problemCount})`,
+    })),
+    ...((topicOverview.data?.data.unassignedCount ?? 0) > 0
+      ? [{ value: 'unassigned', label: `Chưa phân chủ đề (${topicOverview.data?.data.unassignedCount ?? 0})` }]
+      : []),
+  ];
 
   if (teacher && !enabled) return <Alert type="warning" showIcon title="Cần cấu hình đăng nhập và API để quản lý bài." />;
   if (teacher && principal.isLoading) return <Card loading />;
@@ -80,13 +184,44 @@ export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boo
     {problems.error && <Alert type="error" showIcon title="Không tải được bài tập" description={problems.error.message} action={<Button onClick={() => void problems.refetch()}>Thử lại</Button>} />}
     <Card>
       <Space wrap style={{ marginBottom: 18 }}>
-        <Input.Search key={`search-${searchValue}`} defaultValue={searchValue} onSearch={(value) => setFilter('search', value.trim())} placeholder="Tìm tên hoặc mã bài" aria-label="Tìm bài tập" style={{ width: 270 }} />
-        <Input.Search key={`topic-${topicValue}`} defaultValue={topicValue} onSearch={(value) => setFilter('topic', value.trim())} placeholder="Chủ đề" aria-label="Lọc theo chủ đề" style={{ width: 200 }} />
+        <Input.Search key={`search-${searchValue}`} defaultValue={searchValue} onSearch={(value) => setFilter('search', value.trim())} placeholder="Tìm tên hoặc mã bài" aria-label="Tìm bài tập" style={{ width: 250 }} />
+        {inClassroom && (
+          <Select
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            placeholder="Chọn chủ đề lớp"
+            aria-label="Chọn chủ đề lớp"
+            loading={topicOverview.isLoading || persistedTopicFilter.isLoading}
+            value={topicIdValue || undefined}
+            onChange={(value) => selectClassroomTopic(value)}
+            options={topicOptions}
+            style={{ width: 230 }}
+          />
+        )}
+        {!inClassroom && (
+          <Input.Search
+            key={`topic-${topicValue}`}
+            allowClear
+            defaultValue={topicValue}
+            onSearch={(value) => setFilter('topic', value.trim())}
+            placeholder="Chủ đề"
+            aria-label="Lọc theo chủ đề"
+            style={{ width: 200 }}
+          />
+        )}
         <Select allowClear placeholder="Độ khó" aria-label="Lọc theo độ khó" value={difficultyValue || undefined} onChange={(value) => setFilter('difficulty', value ?? '')} style={{ width: 150 }} options={Object.entries(difficultyNames).map(([value, label]) => ({ value, label }))} />
+        <Select allowClear placeholder="Sắp xếp thứ tự" aria-label="Sắp xếp thứ tự bài" value={sortByValue || undefined} onChange={(value) => setFilter('sortBy', value ?? '')} style={{ width: 205 }} options={sortOptions} />
       </Space>
-      <Table<ProblemSummary> rowKey="id" dataSource={page?.items ?? []} loading={problems.isLoading} pagination={false} scroll={{ x: 720 }} locale={{ emptyText: <Empty description={teacher ? 'Chưa có bài tập. Hãy tạo bài đầu tiên.' : 'Lớp này chưa được giao bài tập nào.'} /> }} columns={[
+      <Table<ProblemSummary> rowKey="id" dataSource={page?.items ?? []} loading={problems.isLoading || (inClassroom && persistedTopicFilter.isLoading)} pagination={false} scroll={{ x: 720 }} locale={{ emptyText: <Empty description={teacher ? 'Chưa có bài tập. Hãy tạo bài đầu tiên.' : 'Không có bài tập phù hợp trong lớp này.'} /> }} columns={[
         { title: 'Bài tập', render: (_value, item) => <Space orientation="vertical" size={0}><Link href={problemHref(item)}><strong>{item.title}</strong></Link><span style={{ color: 'var(--school-muted)', fontSize: 12 }}>{item.slug}</span></Space> },
-        { title: 'Chủ đề', dataIndex: 'topic' },
+        {
+          title: 'Chủ đề',
+          render: (_value, item) =>
+            inClassroom
+              ? (item.classroomTopicName ? <Tag color="cyan">{item.classroomTopicName}</Tag> : <Tag>{item.topic || 'Chưa phân chủ đề'}</Tag>)
+              : item.topic,
+        },
         { title: 'Độ khó', dataIndex: 'difficulty', render: (value: ProblemSummary['difficulty']) => <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>{difficultyNames[value]}</Tag> },
         ...(teacher
           ? [{ title: 'Trạng thái', dataIndex: 'status', render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag> }]

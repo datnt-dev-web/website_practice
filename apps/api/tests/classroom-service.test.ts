@@ -40,6 +40,106 @@ function repository(): ClassroomRepository {
     gradePracticeSubmission: vi.fn(async () => null),
     getResultsOverview: vi.fn(async () => ({ students: [], problems: [], practiceSets: [] })),
     savePracticeSubmission: vi.fn(async () => undefined),
+    getTopicOverview: vi.fn(async () => ({ topics: [], unassignedCount: 0, totalProblems: 0 })),
+    createTopic: vi.fn(async (classroomId, _actorId, name) => ({
+      id: '00000000-0000-4000-8000-000000000055',
+      classroomId,
+      name,
+      sortOrder: 0,
+      problemCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })),
+    renameTopic: vi.fn(async (classroomId, topicId, name) => ({
+      id: topicId,
+      classroomId,
+      name,
+      sortOrder: 0,
+      problemCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })),
+    deleteTopic: vi.fn(async () => true),
+    assignProblemToTopic: vi.fn(async () => undefined),
+    removeProblemFromClassroom: vi.fn(async () => true),
+    getTopicFilter: vi.fn(async () => ({ mode: 'all' as const, topicId: null, searchText: '' })),
+    saveTopicFilter: vi.fn(async (_cid, _uid, input) => ({
+      mode: input.mode,
+      topicId: input.mode === 'topic' ? input.topicId : null,
+      searchText: input.searchText,
+    })),
+    getLiveSession: vi.fn(async (classroomId) => ({
+      classroomId,
+      status: 'active' as const,
+      title: 'Phiên code trực tiếp',
+      problemId: null,
+      code: 'print(1)',
+      yjsState: null,
+      editorUserIds: [],
+      lastRunOutput: null,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    })),
+    startLiveSession: vi.fn(async (classroomId, actorId, input, initialCode) => ({
+      classroomId,
+      status: 'active' as const,
+      title: input.title,
+      problemId: input.problemId,
+      code: initialCode ?? 'print(1)',
+      yjsState: null,
+      editorUserIds: [],
+      lastRunOutput: null,
+      startedBy: actorId,
+      updatedAt: new Date().toISOString(),
+    })),
+    endLiveSession: vi.fn(async (classroomId) => ({
+      classroomId,
+      status: 'ended' as const,
+      title: 'Phiên code trực tiếp',
+      problemId: null,
+      code: 'print(1)',
+      yjsState: null,
+      editorUserIds: [],
+      lastRunOutput: null,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    })),
+    updateLiveSessionPermissions: vi.fn(async (classroomId, editorUserIds) => ({
+      classroomId,
+      status: 'active' as const,
+      title: 'Phiên code trực tiếp',
+      problemId: null,
+      code: 'print(1)',
+      yjsState: null,
+      editorUserIds,
+      lastRunOutput: null,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    })),
+    saveLiveSessionState: vi.fn(async (classroomId, input) => ({
+      classroomId,
+      status: 'active' as const,
+      title: 'Phiên code trực tiếp',
+      problemId: null,
+      code: input.code,
+      yjsState: input.yjsState ?? null,
+      editorUserIds: [],
+      lastRunOutput: null,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    })),
+    saveLiveSessionRunResult: vi.fn(async (classroomId, result) => ({
+      classroomId,
+      status: 'active' as const,
+      title: 'Phiên code trực tiếp',
+      problemId: null,
+      code: 'print(1)',
+      yjsState: null,
+      editorUserIds: [],
+      lastRunOutput: result,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    })),
   };
 }
 
@@ -274,5 +374,87 @@ describe('classroom authorization', () => {
       ],
     });
     expect(outOfRangeMcq.success).toBe(false);
+  });
+
+  it('quản lý chủ đề lớp và lưu bộ lọc chủ đề theo từng người dùng', async () => {
+    const repo = repository();
+    const service = new ClassroomService(repo);
+    const topicId = '00000000-0000-4000-8000-000000000055';
+    const problemId = '00000000-0000-4000-8000-000000000066';
+
+    await expect(service.createTopic(student, classroom.id, 'Vòng lặp')).rejects.toMatchObject({ status: 404 });
+    await expect(service.createTopic(outsider, classroom.id, 'Vòng lặp')).rejects.toMatchObject({ status: 404 });
+
+    const created = await service.createTopic(owner, classroom.id, 'Vòng lặp');
+    expect(created.name).toBe('Vòng lặp');
+
+    await service.assignProblemToTopic(owner, classroom.id, problemId, topicId);
+    expect(repo.assignProblemToTopic).toHaveBeenCalledWith(classroom.id, problemId, topicId, owner.id, false);
+
+    const overview = await service.topicOverview(student, classroom.id);
+    expect(overview).toEqual({ topics: [], unassignedCount: 0, totalProblems: 0 });
+    expect(repo.getTopicOverview).toHaveBeenCalledWith(classroom.id, false);
+
+    await service.topicOverview(owner, classroom.id);
+    expect(repo.getTopicOverview).toHaveBeenCalledWith(classroom.id, true);
+
+    const studentApp = createApp({
+      auth: (_req, res, next) => { res.locals.user = student; next(); },
+      classrooms: service,
+    });
+    expect((await supertest(studentApp).post(`/api/v1/classrooms/${classroom.id}/topics`).send({ name: 'Hàm' })).status).toBe(403);
+    expect((await supertest(studentApp).put(`/api/v1/classrooms/${classroom.id}/topic-filter`).send({ mode: 'topic', topicId: null })).status).toBe(400);
+
+    const savedFilter = await supertest(studentApp)
+      .put(`/api/v1/classrooms/${classroom.id}/topic-filter`)
+      .send({ mode: 'topic', topicId, searchText: 'vòng' });
+    expect(savedFilter.status).toBe(200);
+    expect(savedFilter.body.data).toEqual({ mode: 'topic', topicId, searchText: 'vòng' });
+  });
+
+  it('kiểm soát quyền phòng code trực tiếp (Google Docs mode)', async () => {
+    const repo = repository();
+    const runner: PythonRunner = {
+      evaluateProblem: vi.fn(),
+      runFreeform: vi.fn(async () => ({ passed: true, stdout: 'hello\n', error: null, durationMs: 5 })),
+    };
+    const service = new ClassroomService(repo, runner);
+
+    await expect(
+      service.saveLiveSessionState(student, classroom.id, { code: 'print(2)', yjsState: null }),
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+
+    await expect(
+      service.runLiveSession(student, classroom.id, { code: 'print(2)', customInput: '' }),
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+
+    vi.mocked(repo.getLiveSession).mockResolvedValueOnce({
+      classroomId: classroom.id,
+      status: 'active',
+      title: 'Live',
+      problemId: null,
+      code: 'print(1)',
+      yjsState: null,
+      editorUserIds: [student.id],
+      lastRunOutput: null,
+      startedBy: owner.id,
+      updatedAt: new Date().toISOString(),
+    });
+    const updated = await service.saveLiveSessionState(student, classroom.id, {
+      code: 'print("student")',
+      yjsState: 'AQID',
+    });
+    expect(updated.code).toBe('print("student")');
+
+    const studentApp = createApp({
+      auth: (_req, res, next) => { res.locals.user = student; next(); },
+      classrooms: service,
+    });
+    expect(
+      (await supertest(studentApp).post(`/api/v1/classrooms/${classroom.id}/live-session/start`).send({ title: 'Test' })).status,
+    ).toBe(403);
+    expect(
+      (await supertest(studentApp).put(`/api/v1/classrooms/${classroom.id}/live-session/permissions`).send({ editorUserIds: [student.id] })).status,
+    ).toBe(403);
   });
 });

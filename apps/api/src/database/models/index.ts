@@ -9,6 +9,9 @@ import { initProblemModels, ProblemModel, ProblemRevisionModel } from './problem
 import { initProblemClassroomModel, ProblemClassroomModel } from './problem-classroom.model.js';
 import { initClassroomFileModel, ClassroomFileModel } from './classroom-file.model.js';
 import { initClassroomPracticeModel, ClassroomPracticeModel } from './classroom-practice.model.js';
+import { initClassroomTopicModel, ClassroomTopicModel } from './classroom-topic.model.js';
+import { initClassroomTopicFilterModel } from './classroom-topic-filter.model.js';
+import { initClassroomLiveSessionModel } from './classroom-live-session.model.js';
 import { initAlgorithmModel, AlgorithmModel } from './algorithm.model.js';
 import { initProblemSubmissionModel, ProblemSubmissionModel } from './problem-submission.model.js';
 import { initPracticeSubmissionModel, PracticeSubmissionModel } from './practice-submission.model.js';
@@ -24,6 +27,9 @@ export function initModels(sequelize: Sequelize): void {
   initProblemClassroomModel(sequelize);
   initClassroomFileModel(sequelize);
   initClassroomPracticeModel(sequelize);
+  initClassroomTopicModel(sequelize);
+  initClassroomTopicFilterModel(sequelize);
+  initClassroomLiveSessionModel(sequelize);
   initAlgorithmModel(sequelize);
   initProblemSubmissionModel(sequelize);
   initPracticeSubmissionModel(sequelize);
@@ -45,6 +51,9 @@ export function initModels(sequelize: Sequelize): void {
   ClassroomModel.hasMany(ProblemClassroomModel, { foreignKey: 'classroomId' });
   ClassroomModel.hasMany(ClassroomFileModel, { foreignKey: 'classroomId' });
   ClassroomModel.hasMany(ClassroomPracticeModel, { foreignKey: 'classroomId' });
+  ClassroomModel.hasMany(ClassroomTopicModel, { foreignKey: 'classroomId' });
+  ClassroomTopicModel.belongsTo(ClassroomModel, { foreignKey: 'classroomId' });
+  ProblemClassroomModel.belongsTo(ClassroomTopicModel, { foreignKey: 'topicId' });
   ProfileModel.hasMany(AlgorithmModel, { foreignKey: 'ownerId' });
   AlgorithmModel.belongsTo(ProfileModel, { foreignKey: 'ownerId' });
   ProblemModel.hasMany(ProblemSubmissionModel, { foreignKey: 'problemId' });

@@ -45,6 +45,7 @@ export const problemDraftSchema = z.object({
   visibility: z.enum(['public', 'unlisted', 'classroom']),
   classroomId: z.uuid().nullable().default(null),
   classroomIds: z.array(z.uuid()).max(50).default([]),
+  classroomTopicIds: z.record(z.uuid(), z.uuid().nullable()).optional(),
   judgeMode: z.enum(['stdin', 'function']),
   codeRules: z.array(problemCodeRuleSchema).max(10).default([]),
   starterCode: z.string().max(30_000).default(''),
@@ -73,12 +74,23 @@ export const problemSaveSchema = z.object({
   draft: problemDraftSchema,
 });
 
+export const problemSortBySchema = z.enum([
+  'order_asc',
+  'order_desc',
+  'updated_desc',
+  'difficulty_asc',
+  'difficulty_desc',
+]);
+
 export const problemListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   topic: z.string().trim().max(80).optional(),
+  topicId: z.union([z.uuid(), z.literal('unassigned')]).optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+  sortBy: problemSortBySchema.optional(),
   classroomId: z.uuid().optional(),
   mine: z.enum(['true', 'false']).optional(),
+  unassignedClassroom: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(12),
 });
@@ -98,6 +110,7 @@ export const problemHintInputSchema = z.object({
 export type ProblemCodeRule = z.infer<typeof problemCodeRuleSchema>;
 export type ProblemSolution = z.infer<typeof problemSolutionSchema>;
 export type ProblemDraft = z.infer<typeof problemDraftSchema>;
+export type ProblemSortBy = z.infer<typeof problemSortBySchema>;
 export type ProblemListQuery = z.infer<typeof problemListQuerySchema>;
 export type ProblemRunInput = z.infer<typeof problemRunInputSchema>;
 export type ProblemHintInput = z.infer<typeof problemHintInputSchema>;
@@ -164,6 +177,8 @@ export type ProblemSummary = {
   currentVersion: number;
   publishedVersion: number | null;
   myStatus?: ProblemAttemptStatus;
+  classroomTopicId?: string | null;
+  classroomTopicName?: string | null;
   updatedAt: string;
 };
 export type ProblemDetail = ProblemSummary & {
@@ -178,5 +193,6 @@ export type ProblemDetail = ProblemSummary & {
   teacherSolution?: ProblemSolution | null;
   classroomId?: string | null;
   classroomIds?: string[];
+  classroomTopicIds?: Record<string, string | null>;
 };
 export type ProblemPage = { items: ProblemSummary[]; total: number; page: number; pageSize: number };

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Form, Input, InputNumber, Popconfirm, Result, Select, Skeleton, Space, Tabs, Tag, Upload } from 'antd';
 import { Download, Plus, Upload as UploadIcon } from 'lucide-react';
-import { problemDraftSchema, type Classroom, type ProblemDetail, type ProblemDraft, type ProblemSummary, type UserSummary } from '@starter/shared';
+import { problemDraftSchema, type Classroom, type ClassroomTopicOverview, type ProblemDetail, type ProblemDraft, type ProblemSummary, type UserSummary } from '@starter/shared';
 import { PageHeader } from '@starter/ui';
 import { apiRequest, ApiRequestError } from '../../services/api';
 import { useMascotActions } from '../../providers/mascot-provider';
@@ -65,19 +65,34 @@ function draftFromDetail(detail: ProblemDetail): ProblemDraft {
     difficulty: detail.difficulty, topic: detail.topic, tags: detail.tags,
     language: 'python', visibility: classroomIds.length > 0 ? 'classroom' : detail.visibility,
     classroomId: classroomIds[0] ?? null, classroomIds,
+    classroomTopicIds: detail.classroomTopicIds ?? {},
     judgeMode: detail.judgeMode, codeRules: detail.codeRules ?? [], starterCode: detail.starterCode,
     referenceCode: detail.referenceCode ?? '', teacherSolution: detail.teacherSolution ?? null, tests: detail.tests,
   };
 }
 
-export function ProblemStudio({ id, initialClassroomId }: { id?: string; initialClassroomId?: string | undefined }) {
+export function ProblemStudio({
+  id,
+  initialClassroomId,
+  initialTopicId,
+}: {
+  id?: string;
+  initialClassroomId?: string | undefined;
+  initialTopicId?: string | undefined;
+}) {
   const router = useRouter();
   const { message } = App.useApp();
   const { celebrate } = useMascotActions();
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
   const [draft, setDraft] = useState<ProblemDraft>(() => (
     !id && initialClassroomId
-      ? { ...emptyDraft, visibility: 'classroom', classroomId: initialClassroomId, classroomIds: [initialClassroomId] }
+      ? {
+          ...emptyDraft,
+          visibility: 'classroom',
+          classroomId: initialClassroomId,
+          classroomIds: [initialClassroomId],
+          ...(initialTopicId ? { classroomTopicIds: { [initialClassroomId]: initialTopicId } } : {}),
+        }
       : emptyDraft
   ));
   const latestDraft = useRef(draft);
@@ -92,6 +107,12 @@ export function ProblemStudio({ id, initialClassroomId }: { id?: string; initial
   const canTeach = principal.data?.data.roles.some((role) => role === 'teacher' || role === 'admin');
   const details = useQuery({ queryKey: ['problem', id], enabled: enabled && Boolean(id) && Boolean(canTeach), queryFn: () => apiRequest<ProblemDetail>(`/problems/${id}`) });
   const classrooms = useQuery({ queryKey: ['classrooms'], enabled: enabled && Boolean(canTeach), queryFn: () => apiRequest<Classroom[]>('/classrooms') });
+  const primaryClassroomId = draft.classroomIds.length === 1 ? draft.classroomIds[0] : undefined;
+  const primaryTopics = useQuery({
+    queryKey: ['classroom-topics', primaryClassroomId],
+    enabled: enabled && Boolean(canTeach) && Boolean(primaryClassroomId),
+    queryFn: () => apiRequest<ClassroomTopicOverview>(`/classrooms/${primaryClassroomId}/topics`),
+  });
   const status = details.data?.data.status;
 
   useEffect(() => {
@@ -123,7 +144,13 @@ export function ProblemStudio({ id, initialClassroomId }: { id?: string; initial
 
   const save = useCallback(async (): Promise<{ id: string; version: number } | null> => {
     if (busy) return null;
-    const parsed = problemDraftSchema.safeParse(draft);
+    const selectedClassTopicName = primaryClassroomId
+      ? primaryTopics.data?.data.topics.find((t) => t.id === draft.classroomTopicIds?.[primaryClassroomId])?.name
+      : undefined;
+    const candidateDraft = !draft.topic.trim() && selectedClassTopicName
+      ? { ...draft, topic: selectedClassTopicName }
+      : draft;
+    const parsed = problemDraftSchema.safeParse(candidateDraft);
     if (!parsed.success) { void message.error(parsed.error.issues[0]?.message ?? 'Thông tin bài chưa hợp lệ.'); return null; }
     setBusy(true);
     const snapshot = JSON.stringify(parsed.data);
@@ -141,7 +168,7 @@ export function ProblemStudio({ id, initialClassroomId }: { id?: string; initial
       void message.error(error instanceof ApiRequestError && error.status === 409 ? 'Bài đã được sửa ở nơi khác. Tải lại trước khi ghi tiếp.' : error instanceof Error ? error.message : 'Không lưu được bài.');
       return null;
     } finally { setBusy(false); }
-  }, [busy, celebrate, dirty, draft, id, message, router, version]);
+  }, [busy, celebrate, dirty, draft, id, message, primaryClassroomId, primaryTopics.data, router, version]);
 
   useEffect(() => {
     if (!id || !initialized.current || !dirty || busy || !problemDraftSchema.safeParse(draft).success) return;
@@ -230,7 +257,9 @@ export function ProblemStudio({ id, initialClassroomId }: { id?: string; initial
   if (!canTeach) return <Result status="403" title="Chỉ giáo viên được soạn bài" extra={<Link href="/problems">Về kho bài tập</Link>} />;
 
   return <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-    <Link href="/teacher/problems">← Quản lý bài tập</Link>
+    <Link href={initialClassroomId ? `/teacher/problems?classroomId=${encodeURIComponent(initialClassroomId)}` : '/teacher/problems'}>
+      ← Quản lý bài tập
+    </Link>
     <PageHeader title={id ? 'Markdown Studio' : 'Tạo bài tập'} description={id ? `Phiên bản ${version} · ${status === 'published' ? 'Đã xuất bản' : status === 'archived' ? 'Đã lưu trữ' : 'Bản nháp'} · ${busy ? 'Đang lưu' : dirty ? 'Chưa đồng bộ' : 'Đã lưu'}` : 'Soạn đề, ví dụ và test case cho bài Python.'} extra={<Space wrap>
       <Button icon={<Download size={16} />} onClick={exportMarkdown}>Xuất Markdown</Button>
       <Button onClick={() => void save()} loading={busy} disabled={!dirty && Boolean(id)}>Lưu nháp</Button>
@@ -283,6 +312,23 @@ export function ProblemStudio({ id, initialClassroomId }: { id?: string; initial
               options={classrooms.data?.data.filter((item) => item.memberStatus === 'owner' && item.status === 'active').map((item) => ({ value: item.id, label: item.name })) ?? []}
             />
           </Form.Item>
+          {primaryClassroomId && (
+            <Form.Item label="Chủ đề trong lớp đang chọn" extra="Có thể phân loại hoặc thay đổi chủ đề ngay trong trang Quản lý bài tập theo lớp.">
+              <Select
+                allowClear
+                placeholder="Chưa phân chủ đề"
+                loading={primaryTopics.isLoading}
+                value={draft.classroomTopicIds?.[primaryClassroomId] ?? undefined}
+                onChange={(topicId: string | undefined) => change({
+                  classroomTopicIds: {
+                    ...(draft.classroomTopicIds ?? {}),
+                    [primaryClassroomId]: topicId ?? null,
+                  },
+                })}
+                options={(primaryTopics.data?.data.topics ?? []).map((item) => ({ value: item.id, label: item.name }))}
+              />
+            </Form.Item>
+          )}
         </Form>
       </Card>
       <Card title="Nội dung Markdown" loading={Boolean(id) && details.isLoading} extra={<Upload accept=".md,.markdown,text/markdown" showUploadList={false} beforeUpload={async (file) => {

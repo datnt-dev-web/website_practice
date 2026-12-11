@@ -1,9 +1,14 @@
-import { Op } from 'sequelize';
+import { Op, UniqueConstraintError } from 'sequelize';
 import {
+  ERROR_CODES,
   SOLUTION_MIME_TYPES,
   type ClassroomFileInput,
   type ClassroomFileItem,
   type ClassroomInput,
+  type ClassroomLiveRunResult,
+  type ClassroomLiveSession,
+  type ClassroomLiveSessionStartInput,
+  type ClassroomLiveSessionStateInput,
   type ClassroomPracticeGradeResult,
   type ClassroomPracticeInput,
   type ClassroomPracticeProblem,
@@ -11,11 +16,19 @@ import {
   type ClassroomResultsOverview,
   type ClassroomStudentPracticeSubmission,
   type ClassroomStudentProblemStatus,
+  type ClassroomTopic,
+  type ClassroomTopicFilterInput,
+  type ClassroomTopicFilterState,
+  type ClassroomTopicOverview,
   type ClassroomUpdate,
   type PracticeSubmissionReview,
   type ProblemDraft,
   type ProblemSolution,
 } from '@starter/shared';
+import { AppError } from '../../../common/errors/app-error.js';
+import { ClassroomTopicFilterModel } from '../../../database/models/classroom-topic-filter.model.js';
+import { ClassroomTopicModel } from '../../../database/models/classroom-topic.model.js';
+import { ClassroomLiveSessionModel } from '../../../database/models/classroom-live-session.model.js';
 import { ClassroomModel } from '../../../database/models/classroom.model.js';
 import { ClassMemberModel } from '../../../database/models/class-member.model.js';
 import { ProfileModel } from '../../../database/models/profile.model.js';
@@ -565,5 +578,461 @@ export class SequelizeClassroomRepository implements ClassroomRepository {
       status: 'submitted',
       result,
     });
+  }
+
+  async getTopicOverview(classroomId: string, includeUnpublished: boolean): Promise<ClassroomTopicOverview> {
+    const [topics, assignments] = await Promise.all([
+      ClassroomTopicModel.findAll({
+        where: { classroomId },
+        order: [['sortOrder', 'ASC'], ['createdAt', 'ASC']],
+      }),
+      ProblemClassroomModel.findAll({
+        where: { classroomId },
+        attributes: ['problemId', 'topicId'],
+      }),
+    ]);
+
+    let visibleAssignments = assignments;
+    if (assignments.length > 0) {
+      const problemRows = await ProblemModel.findAll({
+        where: {
+          id: { [Op.in]: assignments.map((item) => item.problemId) },
+          status: includeUnpublished ? { [Op.ne]: 'archived' } : 'published',
+        },
+        attributes: ['id'],
+      });
+      const allowedIds = new Set(problemRows.map((row) => row.id));
+      visibleAssignments = assignments.filter((item) => allowedIds.has(item.problemId));
+    }
+
+    const counts = new Map<string, number>();
+    let unassignedCount = 0;
+    for (const row of visibleAssignments) {
+      if (row.topicId) {
+        counts.set(row.topicId, (counts.get(row.topicId) ?? 0) + 1);
+      } else {
+        unassignedCount += 1;
+      }
+    }
+
+    return {
+      topics: topics.map((topic) => ({
+        id: topic.id,
+        classroomId: topic.classroomId,
+        name: topic.name,
+        sortOrder: topic.sortOrder,
+        problemCount: counts.get(topic.id) ?? 0,
+        createdAt: topic.createdAt.toISOString(),
+        updatedAt: topic.updatedAt.toISOString(),
+      })),
+      unassignedCount,
+      totalProblems: visibleAssignments.length,
+    };
+  }
+
+  async createTopic(classroomId: string, actorId: string, name: string): Promise<ClassroomTopic> {
+    const maxSort = (await ClassroomTopicModel.max('sortOrder', { where: { classroomId } })) as number | null;
+    try {
+      const row = await ClassroomTopicModel.create({
+        classroomId,
+        name,
+        sortOrder: (typeof maxSort === 'number' ? maxSort : -1) + 1,
+        createdBy: actorId,
+      });
+      return {
+        id: row.id,
+        classroomId: row.classroomId,
+        name: row.name,
+        sortOrder: row.sortOrder,
+        problemCount: 0,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    } catch (error) {
+      if (error instanceof UniqueConstraintError) {
+        throw new AppError(409, ERROR_CODES.CONFLICT, 'Topic already exists in this classroom');
+      }
+      throw error;
+    }
+  }
+
+  async renameTopic(classroomId: string, topicId: string, name: string): Promise<ClassroomTopic | null> {
+    const row = await ClassroomTopicModel.findOne({ where: { id: topicId, classroomId } });
+    if (!row) return null;
+    try {
+      await row.update({ name });
+    } catch (error) {
+      if (error instanceof UniqueConstraintError) {
+        throw new AppError(409, ERROR_CODES.CONFLICT, 'Topic already exists in this classroom');
+      }
+      throw error;
+    }
+    const problemCount = await ProblemClassroomModel.count({ where: { classroomId, topicId } });
+    return {
+      id: row.id,
+      classroomId: row.classroomId,
+      name: row.name,
+      sortOrder: row.sortOrder,
+      problemCount,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteTopic(classroomId: string, topicId: string): Promise<boolean> {
+    const deleted = await ClassroomTopicModel.destroy({ where: { id: topicId, classroomId } });
+    return deleted > 0;
+  }
+
+  async assignProblemToTopic(
+    classroomId: string,
+    problemId: string,
+    topicId: string | null,
+    actorId: string,
+    isAdmin: boolean,
+  ): Promise<void> {
+    await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      if (topicId !== null) {
+        const topic = await ClassroomTopicModel.findOne({
+          where: { id: topicId, classroomId },
+          transaction,
+        });
+        if (!topic) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Topic not found');
+      }
+      const problem = await ProblemModel.findByPk(problemId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!problem || (!isAdmin && problem.ownerId !== actorId)) {
+        throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Problem not found');
+      }
+
+      const existing = await ProblemClassroomModel.findOne({
+        where: { classroomId, problemId },
+        transaction,
+      });
+      if (existing) {
+        await existing.update({ topicId }, { transaction });
+      } else {
+        await ProblemClassroomModel.create({ classroomId, problemId, topicId }, { transaction });
+      }
+
+      const allLinks = await ProblemClassroomModel.findAll({
+        where: { problemId },
+        attributes: ['classroomId'],
+        transaction,
+      });
+      const classroomIds = allLinks.map((item) => item.classroomId);
+      await problem.update(
+        {
+          visibility: 'classroom',
+          classroomId: problem.classroomId ?? classroomId,
+        },
+        { transaction },
+      );
+
+      // Giữ bản nháp hiện tại đồng bộ với danh sách lớp đã gán khi giáo viên mở studio chỉnh sửa.
+      const latestRevision = await ProblemRevisionModel.findOne({
+        where: { problemId, version: problem.currentVersion },
+        transaction,
+      });
+      if (latestRevision) {
+        await latestRevision.update(
+          {
+            snapshot: {
+              ...latestRevision.snapshot,
+              visibility: 'classroom',
+              classroomId: classroomIds[0] ?? classroomId,
+              classroomIds,
+            },
+          },
+          { transaction },
+        );
+      }
+    });
+  }
+
+  async removeProblemFromClassroom(
+    classroomId: string,
+    problemId: string,
+    actorId: string,
+    isAdmin: boolean,
+  ): Promise<boolean> {
+    return ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const problem = await ProblemModel.findByPk(problemId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!problem || (!isAdmin && problem.ownerId !== actorId)) {
+        return false;
+      }
+      const deleted = await ProblemClassroomModel.destroy({
+        where: { classroomId, problemId },
+        transaction,
+      });
+      if (deleted === 0) return false;
+
+      const remaining = await ProblemClassroomModel.findAll({
+        where: { problemId },
+        attributes: ['classroomId'],
+        transaction,
+      });
+      const classroomIds = remaining.map((item) => item.classroomId);
+      const nextVisibility = classroomIds.length > 0 ? 'classroom' : 'unlisted';
+      const nextClassroomId = classroomIds[0] ?? null;
+
+      await problem.update(
+        { visibility: nextVisibility, classroomId: nextClassroomId },
+        { transaction },
+      );
+      const latestRevision = await ProblemRevisionModel.findOne({
+        where: { problemId, version: problem.currentVersion },
+        transaction,
+      });
+      if (latestRevision) {
+        await latestRevision.update(
+          {
+            snapshot: {
+              ...latestRevision.snapshot,
+              visibility: nextVisibility,
+              classroomId: nextClassroomId,
+              classroomIds,
+            },
+          },
+          { transaction },
+        );
+      }
+      return true;
+    });
+  }
+
+  async getTopicFilter(classroomId: string, userId: string): Promise<ClassroomTopicFilterState> {
+    const row = await ClassroomTopicFilterModel.findOne({ where: { classroomId, userId } });
+    if (!row) return { mode: 'all', topicId: null, searchText: '' };
+    if (row.mode === 'topic' && !row.selectedTopicId) {
+      return { mode: 'all', topicId: null, searchText: row.searchText };
+    }
+    return {
+      mode: row.mode,
+      topicId: row.selectedTopicId ?? null,
+      searchText: row.searchText,
+    };
+  }
+
+  async saveTopicFilter(
+    classroomId: string,
+    userId: string,
+    input: ClassroomTopicFilterInput,
+  ): Promise<ClassroomTopicFilterState> {
+    if (input.mode === 'topic') {
+      const topic = await ClassroomTopicModel.findOne({
+        where: { id: input.topicId!, classroomId },
+        attributes: ['id'],
+      });
+      if (!topic) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Topic not found');
+    }
+
+    const selectedTopicId = input.mode === 'topic' ? input.topicId : null;
+    await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomTopicFilterModel.findOne({
+        where: { classroomId, userId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (existing) {
+        await existing.update(
+          { mode: input.mode, selectedTopicId, searchText: input.searchText },
+          { transaction },
+        );
+        return;
+      }
+      await ClassroomTopicFilterModel.create(
+        {
+          classroomId,
+          userId,
+          mode: input.mode,
+          selectedTopicId,
+          searchText: input.searchText,
+        },
+        { transaction },
+      );
+    });
+    return {
+      mode: input.mode,
+      topicId: selectedTopicId,
+      searchText: input.searchText,
+    };
+  }
+
+  private toLiveSession(classroomId: string, row?: ClassroomLiveSessionModel | null): ClassroomLiveSession {
+    if (!row) {
+      return {
+        classroomId,
+        status: 'ended',
+        title: 'Phiên code trực tiếp',
+        problemId: null,
+        code: '# Viết mã nguồn Python tại đây\n',
+        yjsState: null,
+        editorUserIds: [],
+        lastRunOutput: null,
+        startedBy: null,
+        updatedAt: new Date(0).toISOString(),
+      };
+    }
+    return {
+      classroomId: row.classroomId,
+      status: row.status,
+      title: row.title,
+      problemId: row.problemId ?? null,
+      code: row.code,
+      yjsState: row.yjsState ?? null,
+      editorUserIds: Array.isArray(row.editorUserIds) ? row.editorUserIds : [],
+      lastRunOutput: row.lastRunOutput ?? null,
+      startedBy: row.startedBy ?? null,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async getLiveSession(classroomId: string): Promise<ClassroomLiveSession> {
+    const row = await ClassroomLiveSessionModel.findByPk(classroomId);
+    return this.toLiveSession(classroomId, row);
+  }
+
+  async startLiveSession(
+    classroomId: string,
+    actorId: string,
+    input: ClassroomLiveSessionStartInput,
+    initialCode?: string,
+  ): Promise<ClassroomLiveSession> {
+    const row = await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomLiveSessionModel.findByPk(classroomId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (existing) {
+        const shouldReset = input.resetCode || initialCode !== undefined;
+        await existing.update(
+          {
+            status: 'active',
+            title: input.title,
+            problemId: input.problemId,
+            startedBy: actorId,
+            ...(shouldReset ? { code: initialCode ?? '', yjsState: null } : {}),
+          },
+          { transaction },
+        );
+        return existing;
+      }
+      return ClassroomLiveSessionModel.create(
+        {
+          classroomId,
+          status: 'active',
+          title: input.title,
+          problemId: input.problemId,
+          code: initialCode ?? '# Viết mã nguồn Python tại đây\n',
+          yjsState: null,
+          editorUserIds: [],
+          lastRunOutput: null,
+          startedBy: actorId,
+        },
+        { transaction },
+      );
+    });
+    return this.toLiveSession(classroomId, row);
+  }
+
+  async endLiveSession(classroomId: string): Promise<ClassroomLiveSession> {
+    const row = await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomLiveSessionModel.findByPk(classroomId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!existing) return null;
+      await existing.update({ status: 'ended', editorUserIds: [] }, { transaction });
+      return existing;
+    });
+    return this.toLiveSession(classroomId, row);
+  }
+
+  async updateLiveSessionPermissions(
+    classroomId: string,
+    editorUserIds: string[],
+  ): Promise<ClassroomLiveSession> {
+    const row = await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomLiveSessionModel.findByPk(classroomId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!existing) {
+        return ClassroomLiveSessionModel.create(
+          {
+            classroomId,
+            status: 'ended',
+            editorUserIds,
+          },
+          { transaction },
+        );
+      }
+      await existing.update({ editorUserIds }, { transaction });
+      return existing;
+    });
+    return this.toLiveSession(classroomId, row);
+  }
+
+  async saveLiveSessionState(
+    classroomId: string,
+    input: ClassroomLiveSessionStateInput,
+  ): Promise<ClassroomLiveSession> {
+    const row = await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomLiveSessionModel.findByPk(classroomId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!existing) {
+        return ClassroomLiveSessionModel.create(
+          {
+            classroomId,
+            status: 'active',
+            code: input.code,
+            yjsState: input.yjsState ?? null,
+          },
+          { transaction },
+        );
+      }
+      await existing.update(
+        {
+          code: input.code,
+          ...(input.yjsState !== undefined ? { yjsState: input.yjsState } : {}),
+        },
+        { transaction },
+      );
+      return existing;
+    });
+    return this.toLiveSession(classroomId, row);
+  }
+
+  async saveLiveSessionRunResult(
+    classroomId: string,
+    result: ClassroomLiveRunResult,
+  ): Promise<ClassroomLiveSession> {
+    const row = await ClassroomModel.sequelize!.transaction(async (transaction) => {
+      const existing = await ClassroomLiveSessionModel.findByPk(classroomId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!existing) {
+        return ClassroomLiveSessionModel.create(
+          {
+            classroomId,
+            status: 'active',
+            lastRunOutput: result,
+          },
+          { transaction },
+        );
+      }
+      await existing.update({ lastRunOutput: result }, { transaction });
+      return existing;
+    });
+    return this.toLiveSession(classroomId, row);
   }
 }

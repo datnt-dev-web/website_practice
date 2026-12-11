@@ -29,7 +29,11 @@ export class ProblemService {
   async detail(user: AuthUser, identifier: string) {
     const { problem, draft, editable } = await this.readable(user, identifier);
     const assigned = editable ? resolveProblemClassroomIds(draft) : [];
-    const classroomIds = editable && assigned.length === 0 ? await this.repository.assignedClassroomIds(problem.id) : assigned;
+    const classroomTopicIds = editable ? await this.repository.assignedClassroomTopics(problem.id) : {};
+    const dbClassroomIds = editable ? await this.repository.assignedClassroomIds(problem.id) : [];
+    const classroomIds = editable
+      ? [...new Set([...assigned, ...dbClassroomIds, ...Object.keys(classroomTopicIds)])]
+      : [];
     return {
       id: problem.id, ownerId: problem.ownerId, slug: draft.slug, title: draft.title,
       difficulty: draft.difficulty, topic: draft.topic, tags: draft.tags,
@@ -44,6 +48,7 @@ export class ProblemService {
         teacherSolution: draft.teacherSolution ?? null,
         classroomId: classroomIds[0] ?? draft.classroomId ?? null,
         classroomIds,
+        classroomTopicIds,
       } : {}),
     };
   }

@@ -81,6 +81,54 @@ export const classroomPracticeTeacherGradeSchema = z.object({
   teacherFeedback: z.string().trim().max(2000).default(''),
 });
 
+/** Dữ liệu tạo hoặc đổi tên chủ đề bài tập của một lớp học. */
+export const classroomTopicInputSchema = z.object({
+  name: z.string().trim().min(1, 'Vui lòng nhập tên chủ đề').max(80, 'Tên chủ đề tối đa 80 ký tự'),
+});
+
+/** Gán hoặc chuyển một bài tập vào chủ đề của lớp học. */
+export const classroomTopicProblemAssignSchema = z.object({
+  problemId: z.uuid(),
+  topicId: z.uuid().nullable().default(null),
+});
+
+/** Lưu trạng thái bộ lọc chủ đề theo người dùng và lớp học trong cơ sở dữ liệu. */
+export const classroomTopicFilterInputSchema = z
+  .object({
+    mode: z.enum(['all', 'topic', 'unassigned']).default('all'),
+    topicId: z.uuid().nullable().default(null),
+    searchText: z.string().trim().max(80).default(''),
+  })
+  .refine((value) => value.mode !== 'topic' || Boolean(value.topicId), {
+    message: 'Vui lòng chọn chủ đề',
+    path: ['topicId'],
+  });
+
+/** Bắt đầu hoặc cập nhật phiên code trực tiếp của lớp học. */
+export const classroomLiveSessionStartSchema = z.object({
+  title: z.string().trim().min(1).max(160).default('Phiên code trực tiếp'),
+  problemId: z.uuid().nullable().default(null),
+  resetCode: z.boolean().default(false),
+  initialCode: z.string().max(100_000).optional(),
+});
+
+/** Lưu snapshot mã nguồn và trạng thái CRDT Yjs của phòng code trực tiếp. */
+export const classroomLiveSessionStateSchema = z.object({
+  code: z.string().max(100_000),
+  yjsState: z.string().max(500_000).nullable().default(null),
+});
+
+/** Cập nhật danh sách học sinh được giáo viên cấp quyền sửa code trực tiếp. */
+export const classroomLiveSessionPermissionsSchema = z.object({
+  editorUserIds: z.array(z.uuid()).max(100),
+});
+
+/** Chạy thử mã nguồn Python trong phòng code trực tiếp của lớp học. */
+export const classroomLiveSessionRunSchema = z.object({
+  code: z.string().min(1).max(30_000),
+  customInput: z.string().max(10_000).default(''),
+});
+
 export type ClassroomInput = z.infer<typeof classroomInputSchema>;
 export type ClassroomUpdate = z.infer<typeof classroomUpdateSchema>;
 export type Classroom = z.infer<typeof classroomSchema>;
@@ -227,4 +275,57 @@ export type ClassroomResultsOverview = {
     dueAt: string | null;
     questionCount: number;
   }>;
+};
+
+export type ClassroomTopicInput = z.infer<typeof classroomTopicInputSchema>;
+export type ClassroomTopicProblemAssignInput = z.infer<typeof classroomTopicProblemAssignSchema>;
+export type ClassroomTopicFilterInput = z.infer<typeof classroomTopicFilterInputSchema>;
+
+export type ClassroomTopic = {
+  id: string;
+  classroomId: string;
+  name: string;
+  sortOrder: number;
+  problemCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ClassroomTopicOverview = {
+  topics: ClassroomTopic[];
+  unassignedCount: number;
+  totalProblems: number;
+};
+
+export type ClassroomTopicFilterState = {
+  mode: 'all' | 'topic' | 'unassigned';
+  topicId: string | null;
+  searchText: string;
+};
+
+export type ClassroomLiveSessionStartInput = z.infer<typeof classroomLiveSessionStartSchema>;
+export type ClassroomLiveSessionStateInput = z.infer<typeof classroomLiveSessionStateSchema>;
+export type ClassroomLiveSessionPermissionsInput = z.infer<typeof classroomLiveSessionPermissionsSchema>;
+export type ClassroomLiveSessionRunInput = z.infer<typeof classroomLiveSessionRunSchema>;
+
+export type ClassroomLiveRunResult = {
+  stdout: string;
+  error: string | null;
+  durationMs: number;
+  customInput: string;
+  ranBy: string;
+  ranAt: string;
+};
+
+export type ClassroomLiveSession = {
+  classroomId: string;
+  status: 'active' | 'ended';
+  title: string;
+  problemId: string | null;
+  code: string;
+  yjsState: string | null;
+  editorUserIds: string[];
+  lastRunOutput: ClassroomLiveRunResult | null;
+  startedBy: string | null;
+  updatedAt: string;
 };

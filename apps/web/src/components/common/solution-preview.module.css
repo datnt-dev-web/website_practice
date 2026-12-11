@@ -2,5 +2,6 @@
 .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--school-line); border-radius: 10px; background: var(--school-paper); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .fileName { font-weight: 600; color: var(--school-ink); overflow-wrap: anywhere; }
-.previewBox { max-height: 460px; overflow: auto; padding: 16px; border: 1px solid var(--school-line); border-radius: 10px; background: var(--school-paper); }
+.previewBox { padding: 16px; border: 1px solid var(--school-line); border-radius: 10px; background: var(--school-paper); }
 .pdfFrame { width: 100%; height: 500px; border: 1px solid var(--school-line); border-radius: 10px; background: #fff; }
+.pdfFrameFull { width: 100%; height: calc(100vh - 120px); border: 1px solid var(--school-line); border-radius: 10px; background: #fff; }

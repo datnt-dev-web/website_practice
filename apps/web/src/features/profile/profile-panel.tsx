@@ -15,17 +15,10 @@ type ChangePasswordFormValues = {
   confirmPassword?: string;
 };
 
-/** Trang hồ sơ cá nhân hiển thị thông tin tài khoản và cho phép tự đổi mật khẩu. */
-export function ProfilePanel() {
-  const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
+/** Thẻ đổi mật khẩu chỉ khởi tạo useForm khi dữ liệu tài khoản đã sẵn sàng. */
+function ChangePasswordCard({ email }: { email: string }) {
   const { message } = App.useApp();
   const [form] = Form.useForm<ChangePasswordFormValues>();
-
-  const { data, error, isLoading } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => apiRequest<UserSummary>('/auth/me'),
-    enabled,
-  });
 
   const changePassword = useMutation({
     mutationFn: async (input: ChangePasswordInput) => {
@@ -34,11 +27,9 @@ export function ProfilePanel() {
         body: JSON.stringify(input),
       });
       // Làm mới phiên đăng nhập trình duyệt sau khi đổi mật khẩu trên máy chủ.
-      if (data?.data.email) {
-        await getSupabaseBrowser()
-          .auth.signInWithPassword({ email: data.data.email, password: input.newPassword })
-          .catch(() => undefined);
-      }
+      await getSupabaseBrowser()
+        .auth.signInWithPassword({ email, password: input.newPassword })
+        .catch(() => undefined);
     },
     onSuccess: () => {
       form.resetFields();
@@ -73,6 +64,55 @@ export function ProfilePanel() {
   }
 
   return (
+    <Card title="Đổi mật khẩu">
+      <Form
+        form={form}
+        layout="vertical"
+        style={{ maxWidth: 420 }}
+        onFinish={submitPassword}
+      >
+        <Form.Item name="currentPassword" label="Mật khẩu hiện tại" required>
+          <Input.Password
+            autoComplete="current-password"
+            placeholder="Nhập mật khẩu hiện tại"
+          />
+        </Form.Item>
+        <Form.Item
+          name="newPassword"
+          label="Mật khẩu mới"
+          required
+          extra="Tối thiểu 6 ký tự và khác mật khẩu hiện tại."
+        >
+          <Input.Password
+            autoComplete="new-password"
+            placeholder="Nhập mật khẩu mới"
+          />
+        </Form.Item>
+        <Form.Item name="confirmPassword" label="Xác nhận mật khẩu mới" required>
+          <Input.Password
+            autoComplete="new-password"
+            placeholder="Nhập lại mật khẩu mới"
+          />
+        </Form.Item>
+        <Button type="primary" htmlType="submit" loading={changePassword.isPending}>
+          Cập nhật mật khẩu
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+/** Trang hồ sơ cá nhân hiển thị thông tin tài khoản và cho phép tự đổi mật khẩu. */
+export function ProfilePanel() {
+  const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
+
+  const { data, error, isLoading } = useQuery({
+    queryKey: ['me'],
+    queryFn: () => apiRequest<UserSummary>('/auth/me'),
+    enabled,
+  });
+
+  return (
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
       <PageHeader
         title="Hồ sơ của tôi"
@@ -97,43 +137,7 @@ export function ProfilePanel() {
         )}
       </Card>
 
-      {data && (
-        <Card title="Đổi mật khẩu">
-          <Form
-            form={form}
-            layout="vertical"
-            style={{ maxWidth: 420 }}
-            onFinish={submitPassword}
-          >
-            <Form.Item name="currentPassword" label="Mật khẩu hiện tại" required>
-              <Input.Password
-                autoComplete="current-password"
-                placeholder="Nhập mật khẩu hiện tại"
-              />
-            </Form.Item>
-            <Form.Item
-              name="newPassword"
-              label="Mật khẩu mới"
-              required
-              extra="Tối thiểu 6 ký tự và khác mật khẩu hiện tại."
-            >
-              <Input.Password
-                autoComplete="new-password"
-                placeholder="Nhập mật khẩu mới"
-              />
-            </Form.Item>
-            <Form.Item name="confirmPassword" label="Xác nhận mật khẩu mới" required>
-              <Input.Password
-                autoComplete="new-password"
-                placeholder="Nhập lại mật khẩu mới"
-              />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" loading={changePassword.isPending}>
-              Cập nhật mật khẩu
-            </Button>
-          </Form>
-        </Card>
-      )}
+      {data && <ChangePasswordCard email={data.data.email} />}
     </Space>
   );
 }

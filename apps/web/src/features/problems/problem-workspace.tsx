@@ -20,13 +20,26 @@ import {
   Input,
   Skeleton,
   Space,
+  Switch,
   Table,
   Tabs,
   Tag,
   Tooltip,
   Typography,
 } from 'antd';
-import { CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, Play, Printer, RotateCcw, Send, Terminal, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Lightbulb,
+  Play,
+  Printer,
+  RotateCcw,
+  Send,
+  Terminal,
+  Users,
+  XCircle,
+} from 'lucide-react';
 import type {
   ProblemDetail,
   ProblemFreeformRunResult,
@@ -43,6 +56,7 @@ import { useColorMode } from '../../providers/app-providers';
 import { useMascotActions } from '../../providers/mascot-provider';
 import { apiRequest } from '../../services/api';
 import { supabaseConfigured } from '../../lib/supabase/config';
+import { useProblemLiveDoc } from './use-problem-live-doc';
 import styles from './problem-workspace.module.css';
 
 const SolutionPreview = dynamic(() => import('../../components/common/solution-preview').then((m) => m.SolutionPreview), {
@@ -77,6 +91,16 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
     queryFn: () => apiRequest<ProblemDetail>(`/problems/${encodeURIComponent(slug)}`),
   });
   const item = problem.data?.data;
+
+  const liveDoc = useProblemLiveDoc({
+    classroomId,
+    problemId: item?.id,
+    slug,
+    starterCode: item?.starterCode ?? '',
+    problemOwnerId: item?.ownerId,
+    editable: item?.editable,
+    enabled: enabled && Boolean(classroomId),
+  });
 
   const submissions = useQuery({
     queryKey: ['problem-submissions', item?.id],
@@ -159,7 +183,7 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
     },
   });
 
-  const code = draftCode ?? item?.starterCode ?? '';
+  const code = classroomId ? liveDoc.codeText : (draftCode ?? item?.starterCode ?? '');
   const navItems = catalog.data?.data.items ?? [];
   const currentIndex = navItems.findIndex((entry) => entry.slug === slug || entry.id === item?.id);
   const prevProblem = currentIndex > 0 ? navItems[currentIndex - 1] : null;
@@ -170,7 +194,15 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
     return classroomId ? `/problems/${targetSlug}?classroomId=${encodeURIComponent(classroomId)}` : `/problems/${targetSlug}`;
   }
 
+  function getCurrentCode(): string {
+    return classroomId ? liveDoc.getCode() : code;
+  }
+
   function updateCodeDraft(next: string) {
+    if (classroomId) {
+      liveDoc.setCode(next);
+      return;
+    }
     setDraftCode(next);
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(`problem-draft:${slug}`, next);
@@ -178,8 +210,12 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
   }
 
   function resetToStarter() {
-    setDraftCode(null);
     setHintResult(null);
+    if (classroomId) {
+      liveDoc.setCode(item?.starterCode ?? '', true);
+      return;
+    }
+    setDraftCode(null);
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(`problem-draft:${slug}`);
     }
@@ -193,18 +229,19 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
       message.info('Đã nạp dữ liệu test mẫu #1 vào ô stdin.');
       return;
     }
-    const fnMatch = /^def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/m.exec(code);
+    const activeCode = getCurrentCode();
+    const fnMatch = /^def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/m.exec(activeCode);
     const fnName = fnMatch?.[1];
     if (!fnName) {
       message.warning('Hãy định nghĩa hàm def trước khi chèn lệnh gọi kiểm tra.');
       return;
     }
     const snippet = `\n# Kiểm tra nhanh với dữ liệu mẫu:\nprint(${fnName}(${firstSample.input}))`;
-    if (code.includes(`print(${fnName}(`)) {
+    if (activeCode.includes(`print(${fnName}(`)) {
       message.info('Code đã có sẵn lệnh print kiểm tra hàm.');
       return;
     }
-    updateCodeDraft(`${code.trimEnd()}${snippet}\n`);
+    updateCodeDraft(`${activeCode.trimEnd()}${snippet}\n`);
     message.success('Đã chèn dòng print kiểm tra ở cuối code — bấm Chạy thử để xem kết quả!');
   }
 
@@ -304,18 +341,19 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
             </Card>
 
             <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+              {liveDoc.peerCss && <style>{liveDoc.peerCss}</style>}
               <Card
                 className={`${styles.code} ${tab === 'statement' ? styles.mobileHidden : ''}`}
                 title="main.py · Python 3"
                 extra={
-                  <Space size={8}>
+                  <Space size={8} wrap>
                     <Button size="small" icon={<RotateCcw size={13} />} onClick={resetToStarter}>
                       Khôi phục mẫu
                     </Button>
                     <Button
                       size="small"
                       onClick={() => {
-                        void navigator.clipboard.writeText(code);
+                        void navigator.clipboard.writeText(getCurrentCode());
                         celebrate('Đã sao chép code! Tiếp tục viết thuật toán thôi!');
                       }}
                     >
@@ -324,14 +362,71 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
                   </Space>
                 }
               >
+                {classroomId && (
+                  <Space wrap align="center" style={{ marginBottom: 10 }}>
+                    <Tag color={liveDoc.connected ? 'green' : 'default'}>
+                      {liveDoc.connected ? '● Realtime' : 'Đang kết nối...'}
+                    </Tag>
+                    <Tag icon={<Users size={12} />}>{liveDoc.onlinePeers.length} đang mở</Tag>
+                    {liveDoc.onlinePeers.map((peer) => (
+                      <Tag
+                        key={peer.tabId ?? peer.userId}
+                        style={{ borderColor: peer.color, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: peer.color,
+                            display: 'inline-block',
+                          }}
+                        />
+                        <span>
+                          {peer.username}
+                          {peer.isTeacher ? ' (GV)' : ''}
+                          {peer.cursor ? ` · D${peer.cursor.lineNumber}` : ''}
+                        </span>
+                        {liveDoc.isTeacher && !peer.isTeacher && (
+                          <Tooltip
+                            title={
+                              liveDoc.coEditorIds.includes(peer.userId)
+                                ? 'Tắt quyền cùng sửa trực tiếp'
+                                : 'Cho phép học sinh cùng sửa trực tiếp'
+                            }
+                          >
+                            <Switch
+                              size="small"
+                              checked={liveDoc.coEditorIds.includes(peer.userId)}
+                              onChange={(checked) => liveDoc.toggleCoEditor(peer.userId, checked)}
+                            />
+                          </Tooltip>
+                        )}
+                      </Tag>
+                    ))}
+                  </Space>
+                )}
+
                 {showCodeEditor ? (
-                  <CodeEditor
-                    language="python"
-                    theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                    height={420}
-                    value={code}
-                    onChange={(value) => updateCodeDraft(value ?? '')}
-                  />
+                  classroomId ? (
+                    <CodeEditor
+                      key={`live-${classroomId}-${item.id}`}
+                      language="python"
+                      theme={mode === 'dark' ? 'vs-dark' : 'light'}
+                      height={420}
+                      defaultValue={liveDoc.codeText}
+                      onMount={(editor, monaco) => liveDoc.handleEditorMount(editor, monaco)}
+                    />
+                  ) : (
+                    <CodeEditor
+                      key={`personal-${slug}`}
+                      language="python"
+                      theme={mode === 'dark' ? 'vs-dark' : 'light'}
+                      height={420}
+                      value={code}
+                      onChange={(value) => updateCodeDraft(value ?? '')}
+                    />
+                  )
                 ) : (
                   <Skeleton active paragraph={{ rows: 8 }} />
                 )}
@@ -347,7 +442,7 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
                     icon={<Play size={15} />}
                     loading={runMutation.isPending}
                     disabled={!code.trim() || submitMutation.isPending}
-                    onClick={() => runMutation.mutate({ code, customInput })}
+                    onClick={() => runMutation.mutate({ code: getCurrentCode(), customInput })}
                   >
                     Chạy thử (Run &amp; Debug)
                   </Button>
@@ -356,7 +451,7 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
                     icon={<Send size={15} />}
                     loading={submitMutation.isPending}
                     disabled={!code.trim() || runMutation.isPending}
-                    onClick={() => submitMutation.mutate(code)}
+                    onClick={() => submitMutation.mutate(getCurrentCode())}
                   >
                     Nộp bài (Chấm test)
                   </Button>

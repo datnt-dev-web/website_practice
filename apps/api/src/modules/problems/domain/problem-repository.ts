@@ -7,6 +7,7 @@ export interface ProblemRepository {
   find(identifier: string): Promise<ProblemRecord | null>;
   revision(problemId: string, version: number): Promise<ProblemDraft | null>;
   assignedClassroomIds(problemId: string): Promise<string[]>;
+  assignedClassroomTopics(problemId: string): Promise<Record<string, string | null>>;
   canMemberAccess(problemId: string, userId: string): Promise<boolean>;
   ownsClassroom(classroomId: string, userId: string): Promise<boolean>;
   activeClassroom(classroomId: string): Promise<boolean>;

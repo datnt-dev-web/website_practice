@@ -42,6 +42,134 @@ type UserFormValues = {
   teacher?: boolean;
 };
 
+type UserModalFormProps = {
+  modalState: Exclude<UserModalState, null>;
+  editingSelf: boolean;
+  submitting: boolean;
+  onCancel: () => void;
+  onCreate: (input: CreateUserInput) => void;
+  onUpdate: (id: string, input: UpdateUserInput) => void;
+};
+
+/** Biểu mẫu bên trong Modal chỉ khởi tạo useForm khi Modal thực sự gắn vào DOM. */
+function UserModalForm({
+  modalState,
+  editingSelf,
+  submitting,
+  onCancel,
+  onCreate,
+  onUpdate,
+}: UserModalFormProps) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm<UserFormValues>();
+
+  function applyFormIssues(issues: { path: PropertyKey[]; message: string }[]) {
+    const fieldErrors: { name: keyof UserFormValues; errors: string[] }[] = [];
+    for (const issue of issues) {
+      const field = issue.path[0];
+      if (field === 'username' || field === 'password' || field === 'role' || field === 'teacher') {
+        fieldErrors.push({ name: field, errors: [issue.message] });
+      } else {
+        void message.error(issue.message);
+      }
+    }
+    if (fieldErrors.length > 0) form.setFields(fieldErrors);
+  }
+
+  function submitForm(values: UserFormValues) {
+    if (modalState.type === 'create') {
+      const parsed = createUserInputSchema.safeParse(values);
+      if (!parsed.success) {
+        applyFormIssues(parsed.error.issues);
+        return;
+      }
+      onCreate(parsed.data);
+      return;
+    }
+
+    const patch: UpdateUserInput = {
+      ...(values.username !== undefined ? { username: values.username } : {}),
+      ...(values.role !== undefined ? { role: values.role } : {}),
+      ...(values.teacher !== undefined ? { teacher: values.teacher } : {}),
+      ...(values.password && values.password.length > 0 ? { password: values.password } : {}),
+    };
+    const parsed = updateUserInputSchema.safeParse(patch);
+    if (!parsed.success) {
+      applyFormIssues(parsed.error.issues);
+      return;
+    }
+    onUpdate(modalState.user.id, parsed.data);
+  }
+
+  const initialValues: UserFormValues =
+    modalState.type === 'edit'
+      ? {
+          username: accountName(modalState.user.email),
+          password: '',
+          role: modalState.user.role,
+          teacher: modalState.user.roles.includes('teacher'),
+        }
+      : { username: '', password: '', role: 'member', teacher: false };
+
+  return (
+    <Form
+      form={form}
+      layout="vertical"
+      initialValues={initialValues}
+      onFinish={submitForm}
+      style={{ marginTop: 16 }}
+    >
+      <Form.Item
+        name="username"
+        label="Tên đăng nhập"
+        required
+        extra="Chỉ dùng chữ cái không dấu, số, dấu chấm (.), gạch dưới (_) hoặc gạch ngang (-)."
+      >
+        <Input placeholder="Ví dụ: hs_an_11a1" autoComplete="off" />
+      </Form.Item>
+
+      <Form.Item
+        name="password"
+        label={modalState.type === 'edit' ? 'Mật khẩu mới (để trống nếu giữ nguyên)' : 'Mật khẩu'}
+        required={modalState.type === 'create'}
+        extra="Tối thiểu 6 ký tự. Quản trị viên có thể nhập mật khẩu mới khi học sinh quên mật khẩu."
+      >
+        <Input.Password
+          placeholder={
+            modalState.type === 'edit'
+              ? 'Nhập mật khẩu mới nếu muốn đặt lại'
+              : 'Nhập mật khẩu tối thiểu 6 ký tự'
+          }
+          autoComplete="new-password"
+        />
+      </Form.Item>
+
+      <Form.Item name="role" label="Loại tài khoản" required>
+        <Select
+          disabled={editingSelf}
+          options={[
+            { value: 'member', label: 'Học sinh / Thành viên' },
+            { value: 'admin', label: 'Quản trị viên' },
+          ]}
+        />
+      </Form.Item>
+
+      <Form.Item name="teacher" label="Quyền giáo viên" valuePropName="checked">
+        <Switch />
+      </Form.Item>
+
+      <Space style={{ width: '100%', justifyContent: 'flex-end', marginTop: 8 }}>
+        <Button onClick={onCancel} disabled={submitting}>
+          Hủy
+        </Button>
+        <Button type="primary" htmlType="submit" loading={submitting}>
+          {modalState.type === 'edit' ? 'Lưu thay đổi' : 'Tạo tài khoản'}
+        </Button>
+      </Space>
+    </Form>
+  );
+}
+
 /** Giao diện quản trị tài khoản nội bộ: tạo, sửa, đặt lại mật khẩu, xóa và cấp quyền giáo viên. */
 export function UsersPanel() {
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
@@ -49,7 +177,6 @@ export function UsersPanel() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [modalState, setModalState] = useState<UserModalState>(null);
-  const [form] = Form.useForm<UserFormValues>();
 
   const principal = useQuery({
     queryKey: ['me'],
@@ -93,7 +220,6 @@ export function UsersPanel() {
       }),
     onSuccess: async () => {
       setModalState(null);
-      form.resetFields();
       await refreshUsers();
       void message.success('Đã tạo tài khoản mới');
     },
@@ -108,7 +234,6 @@ export function UsersPanel() {
       }),
     onSuccess: async () => {
       setModalState(null);
-      form.resetFields();
       await refreshUsers();
       void message.success('Đã cập nhật tài khoản');
     },
@@ -124,65 +249,6 @@ export function UsersPanel() {
     onError: (error) => void message.error(error.message),
   });
 
-  function openCreateModal() {
-    setModalState({ type: 'create' });
-    form.setFieldsValue({ username: '', password: '', role: 'member', teacher: false });
-  }
-
-  function openEditModal(user: UserSummary) {
-    setModalState({ type: 'edit', user });
-    form.setFieldsValue({
-      username: accountName(user.email),
-      password: '',
-      role: user.role,
-      teacher: user.roles.includes('teacher'),
-    });
-  }
-
-  function closeModal() {
-    setModalState(null);
-    form.resetFields();
-  }
-
-  function applyFormIssues(issues: { path: PropertyKey[]; message: string }[]) {
-    const fieldErrors: { name: keyof UserFormValues; errors: string[] }[] = [];
-    for (const issue of issues) {
-      const field = issue.path[0];
-      if (field === 'username' || field === 'password' || field === 'role' || field === 'teacher') {
-        fieldErrors.push({ name: field, errors: [issue.message] });
-      } else {
-        void message.error(issue.message);
-      }
-    }
-    if (fieldErrors.length > 0) form.setFields(fieldErrors);
-  }
-
-  function submitForm(values: UserFormValues) {
-    if (!modalState) return;
-    if (modalState.type === 'create') {
-      const parsed = createUserInputSchema.safeParse(values);
-      if (!parsed.success) {
-        applyFormIssues(parsed.error.issues);
-        return;
-      }
-      createUser.mutate(parsed.data);
-      return;
-    }
-
-    const patch: UpdateUserInput = {
-      ...(values.username !== undefined ? { username: values.username } : {}),
-      ...(values.role !== undefined ? { role: values.role } : {}),
-      ...(values.teacher !== undefined ? { teacher: values.teacher } : {}),
-      ...(values.password && values.password.length > 0 ? { password: values.password } : {}),
-    };
-    const parsed = updateUserInputSchema.safeParse(patch);
-    if (!parsed.success) {
-      applyFormIssues(parsed.error.issues);
-      return;
-    }
-    updateUser.mutate({ id: modalState.user.id, input: parsed.data });
-  }
-
   const normalizedSearch = search.trim().toLowerCase();
   const filteredUsers = (users.data?.data ?? []).filter((user) =>
     normalizedSearch ? accountName(user.email).toLowerCase().includes(normalizedSearch) : true,
@@ -197,7 +263,7 @@ export function UsersPanel() {
         description="Tạo, chỉnh sửa, đặt lại mật khẩu, xóa tài khoản nội bộ và quản trị quyền giáo viên."
         extra={
           isAdmin ? (
-            <Button type="primary" icon={<Plus size={16} />} onClick={openCreateModal}>
+            <Button type="primary" icon={<Plus size={16} />} onClick={() => setModalState({ type: 'create' })}>
               Tạo tài khoản
             </Button>
           ) : undefined
@@ -282,7 +348,7 @@ export function UsersPanel() {
                       <Button
                         size="small"
                         icon={<Pencil size={14} />}
-                        onClick={() => openEditModal(user)}
+                        onClick={() => setModalState({ type: 'edit', user })}
                       >
                         Sửa
                       </Button>
@@ -320,51 +386,21 @@ export function UsersPanel() {
             ? `Chỉnh sửa tài khoản: ${accountName(modalState.user.email)}`
             : 'Tạo tài khoản nội bộ'
         }
-        onCancel={closeModal}
-        onOk={() => form.submit()}
-        okText={modalState?.type === 'edit' ? 'Lưu thay đổi' : 'Tạo tài khoản'}
-        cancelText="Hủy"
-        confirmLoading={submitting}
+        onCancel={() => setModalState(null)}
+        footer={null}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={submitForm} style={{ marginTop: 16 }}>
-          <Form.Item
-            name="username"
-            label="Tên đăng nhập"
-            required
-            extra="Chỉ dùng chữ cái không dấu, số, dấu chấm (.), gạch dưới (_) hoặc gạch ngang (-)."
-          >
-            <Input placeholder="Ví dụ: hs_an_11a1" autoComplete="off" />
-          </Form.Item>
-
-          <Form.Item
-            name="password"
-            label={modalState?.type === 'edit' ? 'Mật khẩu mới (để trống nếu giữ nguyên)' : 'Mật khẩu'}
-            required={modalState?.type === 'create'}
-            extra="Tối thiểu 6 ký tự. Quản trị viên có thể nhập mật khẩu mới khi học sinh quên mật khẩu."
-          >
-            <Input.Password
-              placeholder={
-                modalState?.type === 'edit' ? 'Nhập mật khẩu mới nếu muốn đặt lại' : 'Nhập mật khẩu tối thiểu 6 ký tự'
-              }
-              autoComplete="new-password"
-            />
-          </Form.Item>
-
-          <Form.Item name="role" label="Loại tài khoản" required>
-            <Select
-              disabled={editingSelf}
-              options={[
-                { value: 'member', label: 'Học sinh / Thành viên' },
-                { value: 'admin', label: 'Quản trị viên' },
-              ]}
-            />
-          </Form.Item>
-
-          <Form.Item name="teacher" label="Quyền giáo viên" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-        </Form>
+        {modalState && (
+          <UserModalForm
+            key={modalState.type === 'edit' ? modalState.user.id : 'create'}
+            modalState={modalState}
+            editingSelf={editingSelf}
+            submitting={submitting}
+            onCancel={() => setModalState(null)}
+            onCreate={(input) => createUser.mutate(input)}
+            onUpdate={(id, input) => updateUser.mutate({ id, input })}
+          />
+        )}
       </Modal>
     </Space>
   );

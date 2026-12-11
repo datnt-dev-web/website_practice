@@ -1,0 +1,24 @@
+name: strix-penetration-test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    # Chỉ chạy khi repo đã khai báo đủ STRIX_LLM và LLM_API_KEY trong GitHub Secrets.
+    if: ${{ secrets.STRIX_LLM != '' && secrets.LLM_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Strix
+        run: curl -sSL https://strix.ai/install | bash
+
+      - name: Run Strix
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: strix -n -t ./ --scan-mode quick

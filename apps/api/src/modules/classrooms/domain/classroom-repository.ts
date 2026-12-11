@@ -3,12 +3,20 @@ import type {
   ClassroomFileInput,
   ClassroomFileItem,
   ClassroomInput,
+  ClassroomLiveRunResult,
+  ClassroomLiveSession,
+  ClassroomLiveSessionStartInput,
+  ClassroomLiveSessionStateInput,
   ClassroomPracticeGradeResult,
   ClassroomPracticeInput,
   ClassroomPracticeSet,
   ClassroomPracticeSubmissionSnapshot,
   ClassroomResultsOverview,
   ClassroomStudentPracticeSubmission,
+  ClassroomTopic,
+  ClassroomTopicFilterInput,
+  ClassroomTopicFilterState,
+  ClassroomTopicOverview,
   ClassroomUpdate,
   PracticeQuestion,
   PracticeSubmissionReview,
@@ -63,4 +71,38 @@ export interface ClassroomRepository {
     essayCodes: Record<string, string>;
     result: ClassroomPracticeGradeResult;
   }): Promise<void>;
+  getTopicOverview(classroomId: string, includeUnpublished: boolean): Promise<ClassroomTopicOverview>;
+  createTopic(classroomId: string, actorId: string, name: string): Promise<ClassroomTopic>;
+  renameTopic(classroomId: string, topicId: string, name: string): Promise<ClassroomTopic | null>;
+  deleteTopic(classroomId: string, topicId: string): Promise<boolean>;
+  assignProblemToTopic(
+    classroomId: string,
+    problemId: string,
+    topicId: string | null,
+    actorId: string,
+    isAdmin: boolean,
+  ): Promise<void>;
+  removeProblemFromClassroom(
+    classroomId: string,
+    problemId: string,
+    actorId: string,
+    isAdmin: boolean,
+  ): Promise<boolean>;
+  getTopicFilter(classroomId: string, userId: string): Promise<ClassroomTopicFilterState>;
+  saveTopicFilter(
+    classroomId: string,
+    userId: string,
+    input: ClassroomTopicFilterInput,
+  ): Promise<ClassroomTopicFilterState>;
+  getLiveSession(classroomId: string): Promise<ClassroomLiveSession>;
+  startLiveSession(
+    classroomId: string,
+    actorId: string,
+    input: ClassroomLiveSessionStartInput,
+    initialCode?: string,
+  ): Promise<ClassroomLiveSession>;
+  endLiveSession(classroomId: string): Promise<ClassroomLiveSession>;
+  updateLiveSessionPermissions(classroomId: string, editorUserIds: string[]): Promise<ClassroomLiveSession>;
+  saveLiveSessionState(classroomId: string, input: ClassroomLiveSessionStateInput): Promise<ClassroomLiveSession>;
+  saveLiveSessionRunResult(classroomId: string, result: ClassroomLiveRunResult): Promise<ClassroomLiveSession>;
 }

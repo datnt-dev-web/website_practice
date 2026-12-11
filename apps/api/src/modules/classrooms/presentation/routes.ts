@@ -4,10 +4,17 @@ import {
   classroomFileInputSchema,
   classroomInputSchema,
   classroomJoinSchema,
+  classroomLiveSessionPermissionsSchema,
+  classroomLiveSessionRunSchema,
+  classroomLiveSessionStartSchema,
+  classroomLiveSessionStateSchema,
   classroomPracticeEssayRunSchema,
   classroomPracticeInputSchema,
   classroomPracticeSubmitSchema,
   classroomPracticeTeacherGradeSchema,
+  classroomTopicFilterInputSchema,
+  classroomTopicInputSchema,
+  classroomTopicProblemAssignSchema,
   classroomUpdateSchema,
 } from '@starter/shared';
 import { validateBody } from '../../../common/middleware/validate.js';
@@ -119,6 +126,53 @@ export function classroomRoutes(
   router.delete('/:id/practice-sets/:setId', requireRole('teacher', 'admin'), async (request, response) => {
     await service.deletePracticeSet(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.setId));
     response.status(204).send();
+  });
+
+  router.get('/:id/topics', async (request, response) => {
+    response.json({ success: true, data: await service.topicOverview(response.locals.user as AuthUser, id.parse(request.params.id)) });
+  });
+  router.post('/:id/topics', requireRole('teacher', 'admin'), validateBody(classroomTopicInputSchema), async (request, response) => {
+    response.status(201).json({ success: true, data: await service.createTopic(response.locals.user as AuthUser, id.parse(request.params.id), request.body.name) });
+  });
+  router.patch('/:id/topics/:topicId', requireRole('teacher', 'admin'), validateBody(classroomTopicInputSchema), async (request, response) => {
+    response.json({ success: true, data: await service.renameTopic(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.topicId), request.body.name) });
+  });
+  router.delete('/:id/topics/:topicId', requireRole('teacher', 'admin'), async (request, response) => {
+    await service.deleteTopic(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.topicId));
+    response.status(204).send();
+  });
+  router.put('/:id/problems/topic', requireRole('teacher', 'admin'), validateBody(classroomTopicProblemAssignSchema), async (request, response) => {
+    await service.assignProblemToTopic(response.locals.user as AuthUser, id.parse(request.params.id), request.body.problemId, request.body.topicId ?? null);
+    response.json({ success: true, data: { assigned: true } });
+  });
+  router.delete('/:id/problems/:problemId', requireRole('teacher', 'admin'), async (request, response) => {
+    await service.removeProblemFromClassroom(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.problemId));
+    response.status(204).send();
+  });
+  router.get('/:id/topic-filter', async (request, response) => {
+    response.json({ success: true, data: await service.topicFilter(response.locals.user as AuthUser, id.parse(request.params.id)) });
+  });
+  router.put('/:id/topic-filter', validateBody(classroomTopicFilterInputSchema), async (request, response) => {
+    response.json({ success: true, data: await service.saveTopicFilter(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
+  });
+
+  router.get('/:id/live-session', async (request, response) => {
+    response.json({ success: true, data: await service.liveSession(response.locals.user as AuthUser, id.parse(request.params.id)) });
+  });
+  router.post('/:id/live-session/start', requireRole('teacher', 'admin'), validateBody(classroomLiveSessionStartSchema), async (request, response) => {
+    response.json({ success: true, data: await service.startLiveSession(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
+  });
+  router.post('/:id/live-session/end', requireRole('teacher', 'admin'), async (request, response) => {
+    response.json({ success: true, data: await service.endLiveSession(response.locals.user as AuthUser, id.parse(request.params.id)) });
+  });
+  router.put('/:id/live-session/permissions', requireRole('teacher', 'admin'), validateBody(classroomLiveSessionPermissionsSchema), async (request, response) => {
+    response.json({ success: true, data: await service.updateLiveSessionPermissions(response.locals.user as AuthUser, id.parse(request.params.id), request.body.editorUserIds) });
+  });
+  router.patch('/:id/live-session/state', validateBody(classroomLiveSessionStateSchema), async (request, response) => {
+    response.json({ success: true, data: await service.saveLiveSessionState(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
+  });
+  router.post('/:id/live-session/run', validateBody(classroomLiveSessionRunSchema), async (request, response) => {
+    response.json({ success: true, data: await service.runLiveSession(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
   });
 
   return router;

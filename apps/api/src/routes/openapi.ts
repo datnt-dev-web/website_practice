@@ -41,6 +41,39 @@ export const openApiDocument = {
     '/classrooms/{id}/rotate-code': { post: { summary: 'Rotate join code (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'One-time join code' }, '404': { description: 'Not found or inaccessible' } } } },
     '/classrooms/{id}/members': { get: { summary: 'List members (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Members' }, '404': { description: 'Not found or inaccessible' } } } },
     '/classrooms/{id}/members/{memberId}': { patch: { summary: 'Approve, reject, or remove member (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'memberId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['active', 'rejected', 'removed'] }, reason: { type: 'string', maxLength: 500 } } } } } }, responses: { '200': { description: 'Member updated' }, '400': { description: 'Invalid transition or reason' }, '404': { description: 'Not found or inaccessible' } } } },
+    '/classrooms/{id}/topics': {
+      get: { summary: 'List classroom topics and problem counts', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Topic overview' } } },
+      post: { summary: 'Create classroom topic (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '201': { description: 'Created topic' }, '409': { description: 'Duplicate topic name' } } },
+    },
+    '/classrooms/{id}/topics/{topicId}': {
+      patch: { summary: 'Rename classroom topic (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'topicId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Renamed topic' } } },
+      delete: { summary: 'Delete classroom topic (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'topicId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '204': { description: 'Deleted topic' } } },
+    },
+    '/classrooms/{id}/problems/topic': {
+      put: { summary: 'Assign or move problem into classroom topic (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Assigned' } } },
+    },
+    '/classrooms/{id}/topic-filter': {
+      get: { summary: 'Get persisted classroom topic filter for current user', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved filter state' } } },
+      put: { summary: 'Save classroom topic filter for current user', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved filter state' } } },
+    },
+    '/classrooms/{id}/live-session': {
+      get: { summary: 'Get collaborative live coding session state', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Live session state' } } },
+    },
+    '/classrooms/{id}/live-session/start': {
+      post: { summary: 'Start or update live coding session (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Started live session' } } },
+    },
+    '/classrooms/{id}/live-session/end': {
+      post: { summary: 'End live coding session (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Ended live session' } } },
+    },
+    '/classrooms/{id}/live-session/permissions': {
+      put: { summary: 'Grant or revoke student edit permissions in live session (owner)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Updated permissions' } } },
+    },
+    '/classrooms/{id}/live-session/state': {
+      patch: { summary: 'Save live coding CRDT snapshot (owner or permitted editor)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved state' } } },
+    },
+    '/classrooms/{id}/live-session/run': {
+      post: { summary: 'Run Python code in live coding room (owner or permitted editor)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Run result' } } },
+    },
     '/problems': {
       get: { summary: 'List accessible problems', security: [{ bearerAuth: [] }], parameters: [{ name: 'search', in: 'query', schema: { type: 'string' } }, { name: 'topic', in: 'query', schema: { type: 'string' } }, { name: 'difficulty', in: 'query', schema: { type: 'string', enum: ['easy', 'medium', 'hard'] } }, { name: 'mine', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } }, { name: 'page', in: 'query', schema: { type: 'integer' } }], responses: { '200': { description: 'Paginated problems' } } },
       post: { summary: 'Create problem draft (teacher)', security: [{ bearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ProblemDraft' } } } }, responses: { '201': { description: 'Created draft' }, '403': { description: 'Forbidden' } } },

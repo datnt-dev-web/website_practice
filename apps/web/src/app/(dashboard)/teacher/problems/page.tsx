@@ -1,6 +1,10 @@
 import { Suspense } from 'react';
-import { ProblemCatalog } from '../../../../features/problems/problem-catalog';
+import { TeacherProblemManager } from '../../../../features/problems/teacher-problem-manager';
 
 export default function TeacherProblemsPage() {
-  return <Suspense><ProblemCatalog teacher /></Suspense>;
+  return (
+    <Suspense>
+      <TeacherProblemManager />
+    </Suspense>
+  );
 }

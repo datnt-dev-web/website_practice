@@ -2,8 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { AppError } from '../../../common/errors/app-error.js';
 import {
   ERROR_CODES,
+  accountName,
   type ClassroomFileInput,
   type ClassroomInput,
+  type ClassroomLiveRunResult,
+  type ClassroomLiveSession,
+  type ClassroomLiveSessionRunInput,
+  type ClassroomLiveSessionStartInput,
+  type ClassroomLiveSessionStateInput,
   type ClassroomPracticeEssayGrade,
   type ClassroomPracticeEssayRunResult,
   type ClassroomPracticeGradeResult,
@@ -12,6 +18,10 @@ import {
   type ClassroomPracticeSubmissionSnapshot,
   type ClassroomResultsOverview,
   type ClassroomStudentPracticeSubmission,
+  type ClassroomTopic,
+  type ClassroomTopicFilterInput,
+  type ClassroomTopicFilterState,
+  type ClassroomTopicOverview,
   type ClassroomUpdate,
   type PracticeEssayQuestion,
   type PracticeSubmissionReview,
@@ -373,6 +383,162 @@ export class ClassroomService {
     const updated = await this.repository.gradePracticeSubmission(id, setId, submissionId, user.id, teacherScore, teacherFeedback);
     if (!updated) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice submission not found');
     return updated;
+  }
+
+  /** Lấy danh sách chủ đề của lớp học và số lượng bài tập theo từng chủ đề. */
+  async topicOverview(user: AuthUser, id: string): Promise<ClassroomTopicOverview> {
+    const classroom = await this.activeAccess(user, id);
+    return this.repository.getTopicOverview(id, this.canManage(user, classroom));
+  }
+
+  /** Tạo chủ đề mới cho lớp học do giáo viên sở hữu. */
+  async createTopic(user: AuthUser, id: string, name: string): Promise<ClassroomTopic> {
+    await this.managed(user, id);
+    return this.repository.createTopic(id, user.id, name);
+  }
+
+  /** Đổi tên chủ đề trong lớp học. */
+  async renameTopic(user: AuthUser, id: string, topicId: string, name: string): Promise<ClassroomTopic> {
+    await this.managed(user, id);
+    const updated = await this.repository.renameTopic(id, topicId, name);
+    if (!updated) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Topic not found');
+    return updated;
+  }
+
+  /** Xóa chủ đề của lớp học; các bài thuộc chủ đề sẽ trở về trạng thái chưa phân chủ đề. */
+  async deleteTopic(user: AuthUser, id: string, topicId: string): Promise<void> {
+    await this.managed(user, id);
+    const deleted = await this.repository.deleteTopic(id, topicId);
+    if (!deleted) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Topic not found');
+  }
+
+  /** Gán bài tập có sẵn vào chủ đề của lớp học hoặc chuyển sang chủ đề khác. */
+  async assignProblemToTopic(
+    user: AuthUser,
+    id: string,
+    problemId: string,
+    topicId: string | null,
+  ): Promise<void> {
+    await this.managed(user, id);
+    const isAdmin = user.role === 'admin' || Boolean(user.roles?.includes('admin'));
+    await this.repository.assignProblemToTopic(id, problemId, topicId, user.id, isAdmin);
+  }
+
+  /** Gỡ bài tập khỏi lớp học (giữ nguyên bài trong kho cá nhân của giáo viên). */
+  async removeProblemFromClassroom(user: AuthUser, id: string, problemId: string): Promise<void> {
+    await this.managed(user, id);
+    const isAdmin = user.role === 'admin' || Boolean(user.roles?.includes('admin'));
+    const removed = await this.repository.removeProblemFromClassroom(id, problemId, user.id, isAdmin);
+    if (!removed) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Problem not found');
+  }
+
+  /** Đọc bộ lọc chủ đề đã lưu trong database của người dùng hiện tại trong lớp học. */
+  async topicFilter(user: AuthUser, id: string): Promise<ClassroomTopicFilterState> {
+    await this.activeAccess(user, id);
+    return this.repository.getTopicFilter(id, user.id);
+  }
+
+  /** Lưu bộ lọc chủ đề đang chọn của người dùng vào database để giữ nguyên khi tải lại trang. */
+  async saveTopicFilter(
+    user: AuthUser,
+    id: string,
+    input: ClassroomTopicFilterInput,
+  ): Promise<ClassroomTopicFilterState> {
+    await this.activeAccess(user, id);
+    return this.repository.saveTopicFilter(id, user.id, input);
+  }
+
+  /** Đọc trạng thái phiên code trực tiếp (Live IDE) của lớp học. */
+  async liveSession(user: AuthUser, id: string): Promise<ClassroomLiveSession> {
+    await this.activeAccess(user, id);
+    return this.repository.getLiveSession(id);
+  }
+
+  /** Giáo viên mở hoặc cập nhật bài tập cho phiên code trực tiếp. */
+  async startLiveSession(
+    user: AuthUser,
+    id: string,
+    input: ClassroomLiveSessionStartInput,
+  ): Promise<ClassroomLiveSession> {
+    await this.managed(user, id);
+    let initialCode: string | undefined;
+    if (input.problemId) {
+      const belongs = await this.repository.problemsBelongToClassroom(id, [input.problemId]);
+      if (!belongs) {
+        throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Practice set problems must be published in this classroom');
+      }
+      if (input.resetCode) {
+        if (input.initialCode !== undefined) {
+          initialCode = input.initialCode;
+        } else {
+          const draft = await this.repository.findPublishedProblemDraft(input.problemId);
+          initialCode = draft?.starterCode ?? '';
+        }
+      }
+    } else if (input.resetCode) {
+      initialCode = input.initialCode ?? '# Viết mã nguồn Python tại đây\n';
+    }
+    return this.repository.startLiveSession(id, user.id, input, initialCode);
+  }
+
+  /** Giáo viên kết thúc phiên code trực tiếp và thu hồi toàn bộ quyền sửa tạm thời của học sinh. */
+  async endLiveSession(user: AuthUser, id: string): Promise<ClassroomLiveSession> {
+    await this.managed(user, id);
+    return this.repository.endLiveSession(id);
+  }
+
+  /** Giáo viên cấp hoặc thu hồi quyền cùng sửa code (Google Docs mode) cho học sinh trong lớp. */
+  async updateLiveSessionPermissions(
+    user: AuthUser,
+    id: string,
+    editorUserIds: string[],
+  ): Promise<ClassroomLiveSession> {
+    await this.managed(user, id);
+    return this.repository.updateLiveSessionPermissions(id, [...new Set(editorUserIds)]);
+  }
+
+  /** Lưu snapshot mã nguồn & CRDT state (chỉ giáo viên hoặc học sinh đã được cấp quyền sửa). */
+  async saveLiveSessionState(
+    user: AuthUser,
+    id: string,
+    input: ClassroomLiveSessionStateInput,
+  ): Promise<ClassroomLiveSession> {
+    const classroom = await this.activeAccess(user, id);
+    const session = await this.repository.getLiveSession(id);
+    if (session.status !== 'active') {
+      throw new AppError(409, ERROR_CODES.CONFLICT, 'Live session is not active');
+    }
+    if (!this.canManage(user, classroom) && !session.editorUserIds.includes(user.id)) {
+      throw new AppError(403, ERROR_CODES.FORBIDDEN, 'Insufficient permissions');
+    }
+    return this.repository.saveLiveSessionState(id, input);
+  }
+
+  /** Chạy thử mã nguồn Python trong phòng Live IDE và lưu kết quả đầu ra cho cả lớp xem. */
+  async runLiveSession(
+    user: AuthUser,
+    id: string,
+    input: ClassroomLiveSessionRunInput,
+  ): Promise<ClassroomLiveRunResult> {
+    const classroom = await this.activeAccess(user, id);
+    const session = await this.repository.getLiveSession(id);
+    if (session.status !== 'active') {
+      throw new AppError(409, ERROR_CODES.CONFLICT, 'Live session is not active');
+    }
+    if (!this.canManage(user, classroom) && !session.editorUserIds.includes(user.id)) {
+      throw new AppError(403, ERROR_CODES.FORBIDDEN, 'Insufficient permissions');
+    }
+    const free = await this.runner.runFreeform({ code: input.code, customInput: input.customInput });
+    const result: ClassroomLiveRunResult = {
+      stdout: free.stdout,
+      error: free.error,
+      durationMs: free.durationMs,
+      customInput: input.customInput,
+      ranBy: accountName(user.email),
+      ranAt: new Date().toISOString(),
+    };
+    await this.repository.saveLiveSessionRunResult(id, result);
+    return result;
   }
 
   private sanitizePracticeSet(

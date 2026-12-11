@@ -35,7 +35,8 @@ import time
 
 ALLOWED_MODULES = {
     "math", "collections", "bisect", "heapq", "itertools", "functools",
-    "statistics", "string", "re", "json", "copy", "random", "decimal", "fractions"
+    "statistics", "string", "re", "json", "copy", "random", "decimal", "fractions",
+    "datetime", "time"
 }
 
 def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -60,6 +61,7 @@ SAFE_BUILTINS = {
     if hasattr(builtins, name)
 }
 SAFE_BUILTINS["__import__"] = safe_import
+SAFE_BUILTINS["__build_class__"] = builtins.__build_class__
 
 def find_entry_function(source):
     try:

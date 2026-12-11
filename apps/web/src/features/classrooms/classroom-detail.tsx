@@ -61,7 +61,7 @@ export function ClassroomDetail({ id }: { id: string }) {
               <Link href={`/teacher/problems/new?classroomId=${id}`}>
                 <Button type="primary" icon={<Plus size={16} />}>Tạo bài cho lớp này</Button>
               </Link>
-              <Link href="/teacher/problems">
+              <Link href={`/teacher/problems?classroomId=${id}`}>
                 <Button>Quản lý & gán bài tập</Button>
               </Link>
             </Space>

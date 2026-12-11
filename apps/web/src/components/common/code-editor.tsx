@@ -79,7 +79,10 @@ const handleBeforeMount: BeforeMount = (monaco) => {
   });
 };
 
-type Props = Pick<ComponentProps<typeof Editor>, 'value' | 'onChange' | 'language' | 'theme' | 'height' | 'options'>;
+type Props = Pick<
+  ComponentProps<typeof Editor>,
+  'value' | 'defaultValue' | 'onChange' | 'onMount' | 'language' | 'theme' | 'height' | 'options'
+>;
 
 /** Trình soạn thảo mã nguồn Monaco có hỗ trợ gợi ý cú pháp khi lập trình. */
 export function CodeEditor({ height = 300, options, ...props }: Props) {

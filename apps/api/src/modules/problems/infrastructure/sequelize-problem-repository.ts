@@ -1,4 +1,4 @@
-import { Op, type Transaction, type WhereOptions } from 'sequelize';
+import { literal, Op, type Order, type Transaction, type WhereOptions } from 'sequelize';
 import {
   resolveProblemClassroomIds,
   type ProblemAttemptStatus,
@@ -11,18 +11,52 @@ import {
 } from '@starter/shared';
 import { ProblemModel, ProblemRevisionModel } from '../../../database/models/problem.model.js';
 import { ProblemClassroomModel } from '../../../database/models/problem-classroom.model.js';
+import { ClassroomTopicModel } from '../../../database/models/classroom-topic.model.js';
 import { ClassroomModel } from '../../../database/models/classroom.model.js';
 import { ClassMemberModel } from '../../../database/models/class-member.model.js';
 import { ProblemSubmissionModel } from '../../../database/models/problem-submission.model.js';
 import type { ProblemRecord, ProblemRepository } from '../domain/problem-repository.js';
 
-function toSummary(row: ProblemModel, myStatus?: ProblemAttemptStatus): ProblemSummary {
+/** Xác định thứ tự sắp xếp danh sách bài tập theo tham số lọc hoặc ngữ cảnh mặc định. */
+function resolveOrderClause(query: ProblemListQuery): Order {
+  switch (query.sortBy) {
+    case 'order_asc':
+      return [['slug', 'ASC'], ['title', 'ASC'], ['createdAt', 'ASC']];
+    case 'order_desc':
+      return [['slug', 'DESC'], ['title', 'DESC'], ['createdAt', 'DESC']];
+    case 'updated_desc':
+      return [['updatedAt', 'DESC']];
+    case 'difficulty_asc':
+      return [
+        literal("CASE difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 WHEN 'hard' THEN 3 ELSE 4 END ASC"),
+        ['slug', 'ASC'],
+      ];
+    case 'difficulty_desc':
+      return [
+        literal("CASE difficulty WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 WHEN 'hard' THEN 3 ELSE 4 END DESC"),
+        ['slug', 'ASC'],
+      ];
+    default:
+      return query.classroomId || query.mine !== 'true'
+        ? [['slug', 'ASC'], ['createdAt', 'ASC']]
+        : [['updatedAt', 'DESC']];
+  }
+}
+
+function toSummary(
+  row: ProblemModel,
+  myStatus?: ProblemAttemptStatus,
+  classroomTopic?: { id: string | null; name: string | null },
+): ProblemSummary {
   return {
     id: row.id, ownerId: row.ownerId, slug: row.slug, title: row.title,
     difficulty: row.difficulty, topic: row.topic, tags: row.tags,
     visibility: row.visibility, status: row.status,
     currentVersion: row.currentVersion, publishedVersion: row.publishedVersion,
     ...(myStatus ? { myStatus } : {}),
+    ...(classroomTopic !== undefined
+      ? { classroomTopicId: classroomTopic.id, classroomTopicName: classroomTopic.name }
+      : {}),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -45,11 +79,45 @@ function toRecord(row: ProblemModel): ProblemRecord {
   return { ...toSummary(row), classroomId: row.classroomId };
 }
 
-async function syncProblemClassrooms(problemId: string, classroomIds: string[], transaction: Transaction): Promise<void> {
+async function syncProblemClassrooms(
+  problemId: string,
+  classroomIds: string[],
+  transaction: Transaction,
+  classroomTopicIds?: Record<string, string | null>,
+): Promise<void> {
+  const existingRows = await ProblemClassroomModel.findAll({
+    where: { problemId },
+    attributes: ['classroomId', 'topicId'],
+    transaction,
+  });
+  const existingTopicMap = new Map(existingRows.map((row) => [row.classroomId, row.topicId ?? null]));
+
+  const requestedTopicIds = classroomTopicIds
+    ? Object.values(classroomTopicIds).filter((value): value is string => Boolean(value))
+    : [];
+  const validTopicOwnerMap = new Map<string, string>();
+  if (requestedTopicIds.length > 0) {
+    const topicRows = await ClassroomTopicModel.findAll({
+      where: { id: { [Op.in]: requestedTopicIds } },
+      attributes: ['id', 'classroomId'],
+      transaction,
+    });
+    for (const row of topicRows) {
+      validTopicOwnerMap.set(row.id, row.classroomId);
+    }
+  }
+
   await ProblemClassroomModel.destroy({ where: { problemId }, transaction });
   if (classroomIds.length > 0) {
     await ProblemClassroomModel.bulkCreate(
-      classroomIds.map((classroomId) => ({ problemId, classroomId })),
+      classroomIds.map((classroomId) => {
+        let topicId = existingTopicMap.get(classroomId) ?? null;
+        if (classroomTopicIds && Object.prototype.hasOwnProperty.call(classroomTopicIds, classroomId)) {
+          const requested = classroomTopicIds[classroomId] ?? null;
+          topicId = requested && validTopicOwnerMap.get(requested) === classroomId ? requested : null;
+        }
+        return { problemId, classroomId, topicId };
+      }),
       { transaction },
     );
   }
@@ -60,21 +128,71 @@ export class SequelizeProblemRepository implements ProblemRepository {
   async list(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<ProblemPage> {
     const empty = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     let access: WhereOptions;
+    const classroomTopicByProblem = new Map<string, { id: string | null; name: string | null }>();
+    let matchedTopicProblemIds: string[] | null = null;
 
-    if (query.mine === 'true') {
-      access = { ownerId: userId };
-    } else if (query.classroomId) {
-      const canViewClass = isAdmin
-        || Boolean(await ClassroomModel.findOne({ where: { id: query.classroomId, ownerId: userId }, attributes: ['id'] }))
+    if (query.classroomId) {
+      const ownsClass = isAdmin
+        || Boolean(await ClassroomModel.findOne({ where: { id: query.classroomId, ownerId: userId }, attributes: ['id'] }));
+      const isActiveMember = ownsClass
         || Boolean(await ClassMemberModel.findOne({ where: { classroomId: query.classroomId, userId, status: 'active' }, attributes: ['classroomId'] }));
-      if (!canViewClass) return empty;
-      const assignments = await ProblemClassroomModel.findAll({
-        where: { classroomId: query.classroomId },
-        attributes: ['problemId'],
+      if (query.mine === 'true' ? !ownsClass : !isActiveMember) return empty;
+
+      const [assignments, classTopics] = await Promise.all([
+        ProblemClassroomModel.findAll({
+          where: { classroomId: query.classroomId },
+          attributes: ['problemId', 'topicId'],
+        }),
+        ClassroomTopicModel.findAll({
+          where: { classroomId: query.classroomId },
+          attributes: ['id', 'name'],
+        }),
+      ]);
+      const topicNameById = new Map(classTopics.map((item) => [item.id, item.name]));
+      for (const item of assignments) {
+        const tid = item.topicId ?? null;
+        classroomTopicByProblem.set(item.problemId, {
+          id: tid,
+          name: tid ? (topicNameById.get(tid) ?? null) : null,
+        });
+      }
+
+      const topicFiltered = assignments.filter((item) => {
+        if (!query.topicId) return true;
+        if (query.topicId === 'unassigned') return !item.topicId;
+        return item.topicId === query.topicId;
       });
-      const assignedIds = assignments.map((item) => item.problemId);
+      const assignedIds = topicFiltered.map((item) => item.problemId);
       if (assignedIds.length === 0) return empty;
-      access = { status: 'published', id: { [Op.in]: assignedIds } };
+
+      if (query.topic) {
+        const needle = query.topic.toLowerCase();
+        matchedTopicProblemIds = topicFiltered
+          .filter((item) => {
+            if (!item.topicId) return false;
+            const name = topicNameById.get(item.topicId);
+            return Boolean(name && name.toLowerCase().includes(needle));
+          })
+          .map((item) => item.problemId);
+      }
+
+      if (query.mine === 'true') {
+        access = isAdmin
+          ? { id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } }
+          : { ownerId: userId, id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } };
+      } else {
+        access = { status: 'published', id: { [Op.in]: assignedIds } };
+      }
+    } else if (query.mine === 'true' && query.unassignedClassroom === 'true') {
+      const assignedRows = await ProblemClassroomModel.findAll({ attributes: ['problemId'] });
+      const assignedIds = [...new Set(assignedRows.map((row) => row.problemId))];
+      access = {
+        ownerId: userId,
+        status: { [Op.ne]: 'archived' },
+        ...(assignedIds.length > 0 ? { id: { [Op.notIn]: assignedIds } } : {}),
+      };
+    } else if (query.mine === 'true') {
+      access = { ownerId: userId };
     } else if (isAdmin) {
       access = {};
     } else {
@@ -95,11 +213,24 @@ export class SequelizeProblemRepository implements ProblemRepository {
 
     const filters: WhereOptions[] = [access];
     if (query.search) filters.push({ [Op.or]: [{ title: { [Op.iLike]: `%${query.search}%` } }, { slug: { [Op.iLike]: `%${query.search}%` } }] });
-    if (query.topic) filters.push({ topic: query.topic });
+    if (query.topic) {
+      if (query.classroomId) {
+        filters.push(
+          matchedTopicProblemIds && matchedTopicProblemIds.length > 0
+            ? { [Op.or]: [{ topic: { [Op.iLike]: `%${query.topic}%` } }, { id: { [Op.in]: matchedTopicProblemIds } }] }
+            : { topic: { [Op.iLike]: `%${query.topic}%` } },
+        );
+      } else {
+        filters.push({ topic: query.topic });
+      }
+    }
     if (query.difficulty) filters.push({ difficulty: query.difficulty });
+    const orderClause = resolveOrderClause(query);
     const { rows, count } = await ProblemModel.findAndCountAll({
-      where: { [Op.and]: filters }, order: [['updatedAt', 'DESC']],
-      limit: query.pageSize, offset: (query.page - 1) * query.pageSize,
+      where: { [Op.and]: filters },
+      order: orderClause,
+      limit: query.pageSize,
+      offset: (query.page - 1) * query.pageSize,
     });
     const statusMap = new Map<string, ProblemAttemptStatus>();
     if (rows.length > 0) {
@@ -117,7 +248,13 @@ export class SequelizeProblemRepository implements ProblemRepository {
       }
     }
     return {
-      items: rows.map((row) => toSummary(row, statusMap.get(row.id) ?? 'not_started')),
+      items: rows.map((row) =>
+        toSummary(
+          row,
+          statusMap.get(row.id) ?? 'not_started',
+          query.classroomId ? (classroomTopicByProblem.get(row.id) ?? { id: null, name: null }) : undefined,
+        ),
+      ),
       total: count,
       page: query.page,
       pageSize: query.pageSize,
@@ -137,6 +274,18 @@ export class SequelizeProblemRepository implements ProblemRepository {
   async assignedClassroomIds(problemId: string): Promise<string[]> {
     const rows = await ProblemClassroomModel.findAll({ where: { problemId }, attributes: ['classroomId'] });
     return rows.map((row) => row.classroomId);
+  }
+
+  async assignedClassroomTopics(problemId: string): Promise<Record<string, string | null>> {
+    const rows = await ProblemClassroomModel.findAll({
+      where: { problemId },
+      attributes: ['classroomId', 'topicId'],
+    });
+    const map: Record<string, string | null> = {};
+    for (const row of rows) {
+      map[row.classroomId] = row.topicId ?? null;
+    }
+    return map;
   }
 
   async canMemberAccess(problemId: string, userId: string): Promise<boolean> {
@@ -171,7 +320,7 @@ export class SequelizeProblemRepository implements ProblemRepository {
         classroomId: classroomIds[0] ?? null,
       }, { transaction });
       await ProblemRevisionModel.create({ problemId: row.id, version: 1, snapshot: draft }, { transaction });
-      await syncProblemClassrooms(row.id, classroomIds, transaction);
+      await syncProblemClassrooms(row.id, classroomIds, transaction, draft.classroomTopicIds);
       return toRecord(row);
     });
   }
@@ -190,7 +339,7 @@ export class SequelizeProblemRepository implements ProblemRepository {
           topic: draft.topic, tags: draft.tags, visibility: draft.visibility,
           classroomId: classroomIds[0] ?? null,
         }, { transaction });
-        await syncProblemClassrooms(id, classroomIds, transaction);
+        await syncProblemClassrooms(id, classroomIds, transaction, draft.classroomTopicIds);
       } else {
         await row.update({ currentVersion: version }, { transaction });
       }
@@ -211,7 +360,7 @@ export class SequelizeProblemRepository implements ProblemRepository {
         topic: draft.topic, tags: draft.tags, visibility: draft.visibility,
         classroomId: classroomIds[0] ?? null, status: 'published', publishedVersion: expectedVersion,
       }, { transaction });
-      await syncProblemClassrooms(id, classroomIds, transaction);
+      await syncProblemClassrooms(id, classroomIds, transaction, draft.classroomTopicIds);
       return toRecord(row);
     });
   }
