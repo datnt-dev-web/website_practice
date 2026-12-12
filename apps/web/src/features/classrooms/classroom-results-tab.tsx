@@ -34,6 +34,7 @@ import {
 import { apiRequest } from '../../services/api';
 import { CodeEditor } from '../../components/common/code-editor';
 import { useColorMode } from '../../providers/app-providers';
+import { useClassroomResults } from './classroom-problem-overview';
 
 function escapeCsvCell(value: string | number): string {
   const text = String(value);
@@ -59,10 +60,7 @@ export function ClassroomResultsTab({ classroomId }: { classroomId: string }) {
   const [teacherScore, setTeacherScore] = useState<number | null>(null);
   const [teacherFeedback, setTeacherFeedback] = useState('');
 
-  const overviewQuery = useQuery({
-    queryKey: ['classroom-results', classroomId],
-    queryFn: () => apiRequest<ClassroomResultsOverview>(`/classrooms/${classroomId}/results`),
-  });
+  const overviewQuery = useClassroomResults(classroomId);
 
   const practiceSetsQuery = useQuery({
     queryKey: ['classroom-practice-sets', classroomId],

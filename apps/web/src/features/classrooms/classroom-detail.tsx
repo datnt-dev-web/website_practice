@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Descriptions, Empty, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
-import { Plus } from 'lucide-react';
+import { Eye, Plus } from 'lucide-react';
 import type { Classroom, ClassroomUpdate } from '@starter/shared';
 import { classroomUpdateSchema } from '@starter/shared';
 import { PageHeader } from '@starter/ui';
@@ -16,6 +16,7 @@ import { ProblemCatalog } from '../problems/problem-catalog';
 import { ClassroomFilesTab } from './classroom-files-tab';
 import { ClassroomPracticeTab } from './classroom-practice-tab';
 import { ClassroomResultsTab } from './classroom-results-tab';
+import { classroomOverviewHref, summarizeClassProgress, useClassroomResults } from './classroom-problem-overview';
 
 type Member = { userId: string; email: string; status: 'pending' | 'active' | 'rejected' | 'removed'; joinedAt: string | null; removedReason: string | null };
 
@@ -32,6 +33,10 @@ export function ClassroomDetail({ id }: { id: string }) {
   const item = classroom.data?.data;
   const canManage = item?.memberStatus === 'owner';
   const hasActiveAccess = Boolean(canManage || item?.memberStatus === 'active');
+
+  // Giáo viên xem Kho bài tập cần thấy tiến độ của học sinh, không phải kết quả tự nộp của chính mình.
+  const results = useClassroomResults(id, enabled && canManage);
+  const classProgress = canManage && results.data ? summarizeClassProgress(results.data.data) : undefined;
 
   const members = useQuery({ queryKey: ['classroom-members', id], enabled: enabled && canManage, queryFn: () => apiRequest<Member[]>(`/classrooms/${id}/members`) });
   const update = useMutation({
@@ -64,9 +69,16 @@ export function ClassroomDetail({ id }: { id: string }) {
               <Link href={`/teacher/problems?classroomId=${id}`}>
                 <Button>Quản lý & gán bài tập</Button>
               </Link>
+              <Link href={classroomOverviewHref(id)}>
+                <Button icon={<Eye size={16} />}>Xem tổng hợp</Button>
+              </Link>
             </Space>
           )}
-          <ProblemCatalog classroomId={id} />
+          <ProblemCatalog
+            classroomId={id}
+            classProgress={classProgress}
+            openProblemHref={canManage ? (problem) => classroomOverviewHref(id, problem.id) : undefined}
+          />
         </Space>
       ),
     },

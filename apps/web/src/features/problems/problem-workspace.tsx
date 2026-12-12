@@ -69,8 +69,19 @@ function readSavedProblemDraft(slug: string): string | null {
   return window.localStorage.getItem(`problem-draft:${slug}`);
 }
 
-/** Không gian chi tiết bài tập hỗ trợ chạy thử test mẫu và nộp bài lưu kết quả. */
-export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroomId?: string | undefined }) {
+/**
+ * Phần thân không gian làm bài (đề, editor realtime, chạy thử/nộp/gợi ý) — dùng chung giữa trang làm bài
+ * và trang tổng hợp của giáo viên. `compact` ẩn lịch sử nộp của chính người xem để trang gộp đỡ rối.
+ */
+export function ProblemWorkspacePanel({
+  slug,
+  classroomId,
+  compact = false,
+}: {
+  slug: string;
+  classroomId?: string | undefined;
+  compact?: boolean;
+}) {
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
   const queryClient = useQueryClient();
   const { message } = App.useApp();
@@ -106,13 +117,6 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
     queryKey: ['problem-submissions', item?.id],
     enabled: enabled && Boolean(item?.id),
     queryFn: () => apiRequest<ProblemSubmissionSummary[]>(`/problems/${encodeURIComponent(item!.id)}/submissions`),
-  });
-
-  const listQueryKey = classroomId ? `classroomId=${encodeURIComponent(classroomId)}&pageSize=50` : 'pageSize=50';
-  const catalog = useQuery({
-    queryKey: ['problem-nav', listQueryKey],
-    enabled,
-    queryFn: () => apiRequest<ProblemPage>(`/problems?${listQueryKey}`),
   });
 
   const runMutation = useMutation({
@@ -184,15 +188,7 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
   });
 
   const code = classroomId ? liveDoc.codeText : (draftCode ?? item?.starterCode ?? '');
-  const navItems = catalog.data?.data.items ?? [];
-  const currentIndex = navItems.findIndex((entry) => entry.slug === slug || entry.id === item?.id);
-  const prevProblem = currentIndex > 0 ? navItems[currentIndex - 1] : null;
-  const nextProblem = currentIndex >= 0 && currentIndex < navItems.length - 1 ? navItems[currentIndex + 1] : null;
   const submissionItems = submissions.data?.data ?? [];
-
-  function problemLink(targetSlug: string) {
-    return classroomId ? `/problems/${targetSlug}?classroomId=${encodeURIComponent(classroomId)}` : `/problems/${targetSlug}`;
-  }
 
   function getCurrentCode(): string {
     return classroomId ? liveDoc.getCode() : code;
@@ -247,58 +243,6 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
 
   return (
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      <div className={styles.screenOnly ?? ''} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Link href={classroomId ? `/classrooms/${classroomId}` : '/classrooms'}>← Quay lại lớp học</Link>
-        {navItems.length > 0 && (
-          <Space size={8}>
-            <Tooltip title={prevProblem ? `Bài trước: ${prevProblem.title}` : 'Không có bài trước'}>
-              {prevProblem ? (
-                <Link href={problemLink(prevProblem.slug)}>
-                  <Button icon={<ChevronLeft size={16} />} aria-label="Bài trước" />
-                </Link>
-              ) : (
-                <Button icon={<ChevronLeft size={16} />} disabled aria-label="Bài trước" />
-              )}
-            </Tooltip>
-            {currentIndex >= 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Bài {currentIndex + 1} / {navItems.length}
-              </Typography.Text>
-            )}
-            <Tooltip title={nextProblem ? `Bài tiếp theo: ${nextProblem.title}` : 'Đã đến bài cuối'}>
-              {nextProblem ? (
-                <Link href={problemLink(nextProblem.slug)}>
-                  <Button icon={<ChevronRight size={16} />} aria-label="Bài tiếp theo" />
-                </Link>
-              ) : (
-                <Button icon={<ChevronRight size={16} />} disabled aria-label="Bài tiếp theo" />
-              )}
-            </Tooltip>
-          </Space>
-        )}
-      </div>
-
-      <PageHeader
-        title={item?.title ?? 'Bài tập'}
-        description={item ? `${item.topic} · Python 3 · Phiên bản ${item.publishedVersion ?? item.currentVersion}` : 'Đang tải nội dung'}
-        extra={
-          item && (
-            <Space wrap>
-              <Tag color={item.difficulty === 'easy' ? 'green' : item.difficulty === 'medium' ? 'orange' : 'red'}>
-                {item.difficulty === 'easy' ? 'Dễ' : item.difficulty === 'medium' ? 'Trung bình' : 'Nâng cao'}
-              </Tag>
-              {submissionItems.some((s) => s.status === 'passed') ? (
-                <Tag color="success">Đã đạt</Tag>
-              ) : submissionItems.length > 0 ? (
-                <Tag color="processing">Đã nộp {submissionItems.length} lần</Tag>
-              ) : null}
-              <Button icon={<Printer size={16} />} onClick={() => window.print()}>In đề</Button>
-            </Space>
-          )
-        }
-      />
-
-      {!enabled && <Alert type="warning" showIcon title="Cần đăng nhập để xem bài tập." />}
       {problem.error && (
         <Alert
           type="error"
@@ -588,7 +532,7 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
                 </Card>
               )}
 
-              {submissionItems.length > 0 && (
+              {!compact && submissionItems.length > 0 && (
                 <Card size="small" title="Lịch sử nộp bài gần đây" className={styles.screenOnly ?? ''}>
                   <Table<ProblemSubmissionSummary>
                     size="small"
@@ -632,6 +576,98 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
           )}
         </>
       )}
+    </Space>
+  );
+}
+
+/** Trang làm bài đầy đủ: điều hướng bài trước/sau, tiêu đề và phần thân làm bài. */
+export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroomId?: string | undefined }) {
+  const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
+
+  // Cùng query key với panel nên React Query dùng chung một lần tải.
+  const problem = useQuery({
+    queryKey: ['problem', slug],
+    enabled,
+    queryFn: () => apiRequest<ProblemDetail>(`/problems/${encodeURIComponent(slug)}`),
+  });
+  const item = problem.data?.data;
+  const submissions = useQuery({
+    queryKey: ['problem-submissions', item?.id],
+    enabled: enabled && Boolean(item?.id),
+    queryFn: () => apiRequest<ProblemSubmissionSummary[]>(`/problems/${encodeURIComponent(item!.id)}/submissions`),
+  });
+  const submissionItems = submissions.data?.data ?? [];
+
+  const listQueryKey = classroomId ? `classroomId=${encodeURIComponent(classroomId)}&pageSize=50` : 'pageSize=50';
+  const catalog = useQuery({
+    queryKey: ['problem-nav', listQueryKey],
+    enabled,
+    queryFn: () => apiRequest<ProblemPage>(`/problems?${listQueryKey}`),
+  });
+  const navItems = catalog.data?.data.items ?? [];
+  const currentIndex = navItems.findIndex((entry) => entry.slug === slug || entry.id === item?.id);
+  const prevProblem = currentIndex > 0 ? navItems[currentIndex - 1] : null;
+  const nextProblem = currentIndex >= 0 && currentIndex < navItems.length - 1 ? navItems[currentIndex + 1] : null;
+
+  function problemLink(targetSlug: string) {
+    return classroomId ? `/problems/${targetSlug}?classroomId=${encodeURIComponent(classroomId)}` : `/problems/${targetSlug}`;
+  }
+
+  return (
+    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+      <div className={styles.screenOnly ?? ''} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <Link href={classroomId ? `/classrooms/${classroomId}` : '/classrooms'}>← Quay lại lớp học</Link>
+        {navItems.length > 0 && (
+          <Space size={8}>
+            <Tooltip title={prevProblem ? `Bài trước: ${prevProblem.title}` : 'Không có bài trước'}>
+              {prevProblem ? (
+                <Link href={problemLink(prevProblem.slug)}>
+                  <Button icon={<ChevronLeft size={16} />} aria-label="Bài trước" />
+                </Link>
+              ) : (
+                <Button icon={<ChevronLeft size={16} />} disabled aria-label="Bài trước" />
+              )}
+            </Tooltip>
+            {currentIndex >= 0 && (
+              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                Bài {currentIndex + 1} / {navItems.length}
+              </Typography.Text>
+            )}
+            <Tooltip title={nextProblem ? `Bài tiếp theo: ${nextProblem.title}` : 'Đã đến bài cuối'}>
+              {nextProblem ? (
+                <Link href={problemLink(nextProblem.slug)}>
+                  <Button icon={<ChevronRight size={16} />} aria-label="Bài tiếp theo" />
+                </Link>
+              ) : (
+                <Button icon={<ChevronRight size={16} />} disabled aria-label="Bài tiếp theo" />
+              )}
+            </Tooltip>
+          </Space>
+        )}
+      </div>
+
+      <PageHeader
+        title={item?.title ?? 'Bài tập'}
+        description={item ? `${item.topic} · Python 3 · Phiên bản ${item.publishedVersion ?? item.currentVersion}` : 'Đang tải nội dung'}
+        extra={
+          item && (
+            <Space wrap>
+              <Tag color={item.difficulty === 'easy' ? 'green' : item.difficulty === 'medium' ? 'orange' : 'red'}>
+                {item.difficulty === 'easy' ? 'Dễ' : item.difficulty === 'medium' ? 'Trung bình' : 'Nâng cao'}
+              </Tag>
+              {submissionItems.some((s) => s.status === 'passed') ? (
+                <Tag color="success">Đã đạt</Tag>
+              ) : submissionItems.length > 0 ? (
+                <Tag color="processing">Đã nộp {submissionItems.length} lần</Tag>
+              ) : null}
+              <Button icon={<Printer size={16} />} onClick={() => window.print()}>In đề</Button>
+            </Space>
+          )
+        }
+      />
+
+      {!enabled && <Alert type="warning" showIcon title="Cần đăng nhập để xem bài tập." />}
+      <ProblemWorkspacePanel slug={slug} classroomId={classroomId} />
     </Space>
   );
 }

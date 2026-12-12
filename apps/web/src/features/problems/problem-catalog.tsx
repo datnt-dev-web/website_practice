@@ -34,7 +34,24 @@ function topicFilterSelectValue(filter?: ClassroomTopicFilterState): string | un
   return filter.topicId ?? undefined;
 }
 
-export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boolean; classroomId?: string | undefined }) {
+/** Tiến độ của cả lớp theo từng bài; khi có, cột trạng thái hiển thị số học sinh đạt thay vì kết quả của người xem. */
+export type CatalogClassProgress = {
+  studentCount: number;
+  byProblem: Map<string, { passed: number; attempted: number }>;
+};
+
+export function ProblemCatalog({
+  teacher = false,
+  classroomId,
+  classProgress,
+  openProblemHref,
+}: {
+  teacher?: boolean;
+  classroomId?: string | undefined;
+  classProgress?: CatalogClassProgress | undefined;
+  /** Ghi đè đích của nút "Mở bài →" (giáo viên mở trang tổng hợp, focus vào câu được bấm). */
+  openProblemHref?: ((item: ProblemSummary) => string) | undefined;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -225,6 +242,15 @@ export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boo
         { title: 'Độ khó', dataIndex: 'difficulty', render: (value: ProblemSummary['difficulty']) => <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>{difficultyNames[value]}</Tag> },
         ...(teacher
           ? [{ title: 'Trạng thái', dataIndex: 'status', render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag> }]
+          : classProgress
+            ? [{
+                title: 'Tiến độ lớp',
+                render: (_value: unknown, item: ProblemSummary) => {
+                  const progress = classProgress.byProblem.get(item.id) ?? { passed: 0, attempted: 0 };
+                  const allPassed = classProgress.studentCount > 0 && progress.passed === classProgress.studentCount;
+                  return <Tag color={allPassed ? 'success' : progress.passed > 0 ? 'blue' : 'default'}>{`Đạt ${progress.passed}/${classProgress.studentCount} HS`}</Tag>;
+                },
+              }]
           : [{
               title: 'Trạng thái',
               dataIndex: 'myStatus',
@@ -235,7 +261,7 @@ export function ProblemCatalog({ teacher = false, classroomId }: { teacher?: boo
                     ? <Tag color="processing">Chưa đạt</Tag>
                     : <Tag>Chưa làm</Tag>,
             }]),
-        { title: '', render: (_value, item) => <Link href={problemHref(item)}>{teacher ? 'Chỉnh sửa →' : 'Mở bài →'}</Link> },
+        { title: '', render: (_value, item) => <Link href={openProblemHref?.(item) ?? problemHref(item)}>{teacher ? 'Chỉnh sửa →' : 'Mở bài →'}</Link> },
       ]} />
       {(page?.total ?? 0) > (page?.pageSize ?? 12) && <Pagination style={{ marginTop: 20, textAlign: 'right' }} current={page?.page ?? 1} pageSize={page?.pageSize ?? 12} total={page?.total ?? 0} onChange={(nextPage) => setFilter('page', String(nextPage))} />}
     </Card>
