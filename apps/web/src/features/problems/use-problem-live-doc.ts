@@ -31,6 +31,11 @@ const REMOTE_SYNC_ORIGIN = 'remote-sync';
 /** Origin của cập nhật nhận từ người khác trong phòng. */
 const REMOTE_ORIGINS = new Set<unknown>([REMOTE_BROADCAST_ORIGIN, REMOTE_SYNC_ORIGIN]);
 /**
+ * Origin của thay đổi cục bộ không xuất phát từ Monaco (vd. nút "Khôi phục mẫu"). Không dùng YJS_LOCAL_ORIGIN
+ * vì binding bỏ qua origin đó (coi là do chính Monaco gõ ra) nên editor sẽ không vẽ lại nội dung mới.
+ */
+const LOCAL_REPLACE_ORIGIN = 'local-replace';
+/**
  * Con trỏ gửi bằng broadcast thay vì presence: Supabase Realtime chỉ cho mỗi kênh 5 lần presence trong 30 giây,
  * vượt là đóng kênh (ClientPresenceRateLimitReached) nên gõ nhiều sẽ mất kết nối liên tục.
  * Presence chỉ dùng một lần lúc vào phòng để biết ai đang mở.
@@ -202,7 +207,7 @@ export function useProblemLiveDoc({
     ydoc.on('update', (update, origin) => {
       setCodeText(yText.toString());
 
-      const isLocal = origin === YJS_LOCAL_ORIGIN;
+      const isLocal = origin === YJS_LOCAL_ORIGIN || origin === LOCAL_REPLACE_ORIGIN;
       if (!isLocal && !REMOTE_ORIGINS.has(origin)) return;
       const user = currentUserRef.current;
       if (!user || !canEditRef.current) return;
@@ -486,7 +491,7 @@ export function useProblemLiveDoc({
   }
 
   function setCode(nextCode: string) {
-    if (ydocRef.current) replaceYText(ydocRef.current, nextCode, YJS_LOCAL_ORIGIN);
+    if (ydocRef.current) replaceYText(ydocRef.current, nextCode, LOCAL_REPLACE_ORIGIN);
   }
 
   return {

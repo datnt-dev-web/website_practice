@@ -316,6 +316,59 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(cursorSends.length).toBeGreaterThan(0);
   });
 
+  it('setCode (vd. Khôi phục mẫu) cập nhật cả nội dung đang hiện trên editor, phát cho người khác và tự lưu', async () => {
+    const { result } = setup();
+    await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(0);
+
+    let value = '';
+    const fakeModel = {
+      getValue: () => value,
+      setValue: (next: string) => {
+        value = next;
+      },
+      getPositionAt: (offset: number) => {
+        const before = value.slice(0, offset).split('\n');
+        return { lineNumber: before.length, column: before[before.length - 1]!.length + 1 };
+      },
+      applyEdits: (edits: Array<{ range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }; text: string }>) => {
+        const toOffset = (line: number, col: number) =>
+          value.split('\n').slice(0, line - 1).reduce((sum, l) => sum + l.length + 1, 0) + col - 1;
+        for (const edit of edits) {
+          const start = toOffset(edit.range.startLineNumber, edit.range.startColumn);
+          const end = toOffset(edit.range.endLineNumber, edit.range.endColumn);
+          value = value.slice(0, start) + edit.text + value.slice(end);
+        }
+      },
+      onDidChangeContent: () => ({ dispose: () => undefined }),
+    };
+    const fakeEditor = {
+      getModel: () => fakeModel,
+      deltaDecorations: () => [],
+      getPosition: () => null,
+      onDidChangeCursorSelection: () => undefined,
+    };
+    act(() => result.current.handleEditorMount(fakeEditor, { Range: class {
+      constructor(
+        public startLineNumber: number,
+        public startColumn: number,
+        public endLineNumber: number,
+        public endColumn: number,
+      ) {}
+    } }));
+    expect(value).toBe('x = 1');
+
+    fakeChannel.send.mockClear();
+    act(() => result.current.setCode(STARTER));
+    expect(value).toBe(STARTER);
+    expect(
+      fakeChannel.send.mock.calls.some((call) => (call as unknown as [{ event: string }])[0].event === 'yjs-update'),
+    ).toBe(true);
+    await advance(DRAFT_AUTOSAVE_DELAY_MS);
+    expect(JSON.parse(String(putCalls().at(-1)![1]?.body)).code).toBe(STARTER);
+  });
+
   it('nhận con trỏ của người khác qua broadcast và gắn vào danh sách người đang mở', async () => {
     const { result } = setup();
     await advance(0);
