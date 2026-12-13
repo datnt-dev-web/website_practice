@@ -15,6 +15,7 @@ import { ClassroomFileModel } from '../src/database/models/classroom-file.model.
 import { ClassroomPracticeModel } from '../src/database/models/classroom-practice.model.js';
 import { AlgorithmModel } from '../src/database/models/algorithm.model.js';
 import { createApp } from '../src/app/app.js';
+import { SequelizeClassroomRepository } from '../src/modules/classrooms/infrastructure/sequelize-classroom-repository.js';
 import supertest from 'supertest';
 
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -180,6 +181,52 @@ describe('PostgreSQL migrations and CRUD', () => {
         await ClassroomModel.destroy({ where: { id: classroomId } });
       }
       await ProfileModel.destroy({ where: { id: [teacherId, studentId, outsiderId] } });
+    }
+  });
+  it('upserts and lists classroom problem drafts', async () => {
+    const teacherId = crypto.randomUUID();
+    const studentId = crypto.randomUUID();
+    const removedId = crypto.randomUUID();
+    await ProfileModel.bulkCreate([
+      { id: teacherId, email: 'draft-teacher@example.test' },
+      { id: studentId, email: 'draft-student@example.test' },
+      { id: removedId, email: 'draft-removed@example.test' },
+    ]);
+    const repository = new SequelizeClassroomRepository();
+    let classroomId: string | undefined;
+    let problemId: string | undefined;
+    try {
+      const classroom = await ClassroomModel.create({ ownerId: teacherId, name: 'Draft class', classCode: 'D11', schoolYear: '2026-2027', joinCodeHash: crypto.randomUUID().replaceAll('-', '') });
+      classroomId = classroom.id;
+      const problem = await ProblemModel.create({ ownerId: teacherId, slug: `draft-${crypto.randomUUID()}`, title: 'Bài nháp', difficulty: 'easy', topic: 'Python', tags: [], visibility: 'classroom', classroomId });
+      problemId = problem.id;
+      await ClassMemberModel.bulkCreate([
+        { classroomId, userId: studentId, status: 'active' },
+        { classroomId, userId: removedId, status: 'removed' },
+      ]);
+      await repository.upsertProblemDraft(classroomId, problemId, studentId, { code: 'print(1)', yjsState: 'AAE=' });
+      await repository.upsertProblemDraft(classroomId, problemId, studentId, { code: 'print(2)', yjsState: 'AAE=' });
+      await repository.upsertProblemDraft(classroomId, problemId, removedId, { code: 'print(3)', yjsState: null });
+      const found = await repository.findProblemDraft(classroomId, problemId, studentId);
+      expect(found?.code).toBe('print(2)');
+      expect(found?.yjsState).toBe('AAE=');
+      expect(await repository.findProblemDraft(classroomId, problemId, teacherId)).toBeNull();
+      const listed = await repository.listProblemDrafts(classroomId, [problemId]);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.email).toBe('draft-student@example.test');
+      expect(listed[0]?.userId).toBe(studentId);
+      expect(listed[0]?.yjsState).toBeNull();
+      expect(await repository.listProblemDrafts(classroomId, [])).toEqual([]);
+    } finally {
+      if (classroomId) {
+        await ProblemClassroomModel.destroy({ where: { classroomId } });
+      }
+      if (problemId) await ProblemModel.destroy({ where: { id: problemId } });
+      if (classroomId) {
+        await ClassMemberModel.destroy({ where: { classroomId } });
+        await ClassroomModel.destroy({ where: { id: classroomId } });
+      }
+      await ProfileModel.destroy({ where: { id: [teacherId, studentId, removedId] } });
     }
   });
   it('stores algorithm simulations for admin CRUD and student search', async () => {

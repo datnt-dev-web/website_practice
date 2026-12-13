@@ -9,6 +9,8 @@ import type {
   ClassroomLiveSessionStateInput,
   ClassroomPracticeGradeResult,
   ClassroomPracticeInput,
+  ClassroomProblemDraft,
+  ClassroomProblemDraftSave,
   ClassroomPracticeSet,
   ClassroomPracticeSubmissionSnapshot,
   ClassroomResultsOverview,
@@ -105,4 +107,13 @@ export interface ClassroomRepository {
   updateLiveSessionPermissions(classroomId: string, editorUserIds: string[]): Promise<ClassroomLiveSession>;
   saveLiveSessionState(classroomId: string, input: ClassroomLiveSessionStateInput): Promise<ClassroomLiveSession>;
   saveLiveSessionRunResult(classroomId: string, result: ClassroomLiveRunResult): Promise<ClassroomLiveSession>;
+  findProblemDraft(classroomId: string, problemId: string, userId: string): Promise<ClassroomProblemDraft | null>;
+  upsertProblemDraft(
+    classroomId: string,
+    problemId: string,
+    userId: string,
+    input: ClassroomProblemDraftSave,
+  ): Promise<ClassroomProblemDraft>;
+  /** Chỉ trả bản nháp của thành viên active và không kèm yjsState để payload nhẹ. */
+  listProblemDrafts(classroomId: string, problemIds: string[]): Promise<ClassroomProblemDraft[]>;
 }

@@ -12,6 +12,8 @@ import {
   type ClassroomPracticeGradeResult,
   type ClassroomPracticeInput,
   type ClassroomPracticeProblem,
+  type ClassroomProblemDraft,
+  type ClassroomProblemDraftSave,
   type ClassroomPracticeSubmissionSnapshot,
   type ClassroomResultsOverview,
   type ClassroomStudentPracticeSubmission,
@@ -29,6 +31,7 @@ import { AppError } from '../../../common/errors/app-error.js';
 import { ClassroomTopicFilterModel } from '../../../database/models/classroom-topic-filter.model.js';
 import { ClassroomTopicModel } from '../../../database/models/classroom-topic.model.js';
 import { ClassroomLiveSessionModel } from '../../../database/models/classroom-live-session.model.js';
+import { ClassroomProblemDraftModel } from '../../../database/models/classroom-problem-draft.model.js';
 import { ClassroomModel } from '../../../database/models/classroom.model.js';
 import { ClassMemberModel } from '../../../database/models/class-member.model.js';
 import { ProfileModel } from '../../../database/models/profile.model.js';
@@ -146,6 +149,19 @@ async function loadProblemMap(problemIds: string[]): Promise<Map<string, Classro
     difficulty: row.difficulty,
     topic: row.topic,
   }]));
+}
+
+/** Chuyển bản ghi bản nháp sang DTO; yjsState truyền riêng để danh sách có thể bỏ trống. */
+function toProblemDraft(row: ClassroomProblemDraftModel, email: string, yjsState: string | null): ClassroomProblemDraft {
+  return {
+    classroomId: row.classroomId,
+    problemId: row.problemId,
+    userId: row.userId,
+    email,
+    code: row.code,
+    yjsState,
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 export class SequelizeClassroomRepository implements ClassroomRepository {
@@ -1034,5 +1050,40 @@ export class SequelizeClassroomRepository implements ClassroomRepository {
       return existing;
     });
     return this.toLiveSession(classroomId, row);
+  }
+
+  async findProblemDraft(classroomId: string, problemId: string, userId: string): Promise<ClassroomProblemDraft | null> {
+    const row = await ClassroomProblemDraftModel.findOne({ where: { classroomId, problemId, userId } });
+    if (!row) return null;
+    const profile = await ProfileModel.findByPk(userId, { attributes: ['id', 'email'] });
+    return toProblemDraft(row, profile?.email ?? '', row.yjsState);
+  }
+
+  async upsertProblemDraft(
+    classroomId: string,
+    problemId: string,
+    userId: string,
+    input: ClassroomProblemDraftSave,
+  ): Promise<ClassroomProblemDraft> {
+    await ClassroomProblemDraftModel.upsert({ classroomId, problemId, userId, code: input.code, yjsState: input.yjsState });
+    const draft = await this.findProblemDraft(classroomId, problemId, userId);
+    return draft!;
+  }
+
+  async listProblemDrafts(classroomId: string, problemIds: string[]): Promise<ClassroomProblemDraft[]> {
+    if (problemIds.length === 0) return [];
+    const members = await ClassMemberModel.findAll({ where: { classroomId, status: 'active' }, attributes: ['userId'] });
+    const userIds = members.map((member) => member.userId);
+    if (userIds.length === 0) return [];
+    const [rows, profiles] = await Promise.all([
+      ClassroomProblemDraftModel.findAll({
+        where: { classroomId, problemId: { [Op.in]: problemIds }, userId: { [Op.in]: userIds } },
+        attributes: ['classroomId', 'problemId', 'userId', 'code', 'updatedAt'],
+        order: [['updatedAt', 'DESC']],
+      }),
+      ProfileModel.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'email'] }),
+    ]);
+    const emails = new Map(profiles.map((profile) => [profile.id, profile.email]));
+    return rows.map((row) => toProblemDraft(row, emails.get(row.userId) ?? '', null));
   }
 }

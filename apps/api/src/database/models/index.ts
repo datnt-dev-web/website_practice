@@ -12,6 +12,7 @@ import { initClassroomPracticeModel, ClassroomPracticeModel } from './classroom-
 import { initClassroomTopicModel, ClassroomTopicModel } from './classroom-topic.model.js';
 import { initClassroomTopicFilterModel } from './classroom-topic-filter.model.js';
 import { initClassroomLiveSessionModel } from './classroom-live-session.model.js';
+import { initClassroomProblemDraftModel } from './classroom-problem-draft.model.js';
 import { initAlgorithmModel, AlgorithmModel } from './algorithm.model.js';
 import { initProblemSubmissionModel, ProblemSubmissionModel } from './problem-submission.model.js';
 import { initPracticeSubmissionModel, PracticeSubmissionModel } from './practice-submission.model.js';
@@ -30,6 +31,7 @@ export function initModels(sequelize: Sequelize): void {
   initClassroomTopicModel(sequelize);
   initClassroomTopicFilterModel(sequelize);
   initClassroomLiveSessionModel(sequelize);
+  initClassroomProblemDraftModel(sequelize);
   initAlgorithmModel(sequelize);
   initProblemSubmissionModel(sequelize);
   initPracticeSubmissionModel(sequelize);

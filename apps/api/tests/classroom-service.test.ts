@@ -140,6 +140,17 @@ function repository(): ClassroomRepository {
       startedBy: owner.id,
       updatedAt: new Date().toISOString(),
     })),
+    findProblemDraft: vi.fn(async () => null),
+    upsertProblemDraft: vi.fn(async (classroomId, problemId, userId, input) => ({
+      classroomId,
+      problemId,
+      userId,
+      email: '',
+      code: input.code,
+      yjsState: input.yjsState,
+      updatedAt: new Date().toISOString(),
+    })),
+    listProblemDrafts: vi.fn(async () => []),
   };
 }
 

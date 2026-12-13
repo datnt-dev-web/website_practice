@@ -118,6 +118,16 @@ export const classroomLiveSessionStateSchema = z.object({
   yjsState: z.string().max(500_000).nullable().default(null),
 });
 
+/** Giới hạn độ dài bản nháp code và trạng thái Yjs (base64) của học sinh. */
+export const PROBLEM_DRAFT_MAX_CODE_LENGTH = 100_000;
+export const PROBLEM_DRAFT_MAX_STATE_LENGTH = 400_000;
+
+/** Lưu bản nháp code của học sinh cho một bài tập trong lớp. */
+export const classroomProblemDraftSaveSchema = z.object({
+  code: z.string().max(PROBLEM_DRAFT_MAX_CODE_LENGTH),
+  yjsState: z.string().max(PROBLEM_DRAFT_MAX_STATE_LENGTH).nullable(),
+});
+
 /** Cập nhật danh sách học sinh được giáo viên cấp quyền sửa code trực tiếp. */
 export const classroomLiveSessionPermissionsSchema = z.object({
   editorUserIds: z.array(z.uuid()).max(100),
@@ -307,6 +317,18 @@ export type ClassroomLiveSessionStartInput = z.infer<typeof classroomLiveSession
 export type ClassroomLiveSessionStateInput = z.infer<typeof classroomLiveSessionStateSchema>;
 export type ClassroomLiveSessionPermissionsInput = z.infer<typeof classroomLiveSessionPermissionsSchema>;
 export type ClassroomLiveSessionRunInput = z.infer<typeof classroomLiveSessionRunSchema>;
+
+export type ClassroomProblemDraftSave = z.infer<typeof classroomProblemDraftSaveSchema>;
+
+export type ClassroomProblemDraft = {
+  classroomId: string;
+  problemId: string;
+  userId: string;
+  email: string;
+  code: string;
+  yjsState: string | null;
+  updatedAt: string;
+};
 
 export type ClassroomLiveRunResult = {
   stdout: string;
