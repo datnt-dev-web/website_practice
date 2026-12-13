@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import supertest from 'supertest';
-import { classroomPracticeInputSchema } from '@starter/shared';
+import { PROBLEM_DRAFT_MAX_CODE_LENGTH, classroomPracticeInputSchema } from '@starter/shared';
 import { ClassroomService } from '../src/modules/classrooms/application/classroom-service.js';
 import type { ClassroomPracticeRecord, ClassroomRecord, ClassroomRepository } from '../src/modules/classrooms/domain/classroom-repository.js';
 import type { AuthUser } from '../src/infrastructure/auth/middleware.js';
@@ -469,3 +469,70 @@ describe('classroom authorization', () => {
     ).toBe(403);
   });
 });
+
+describe('classroom problem drafts', () => {
+  const problemId = '00000000-0000-4000-8000-000000000066';
+  const draft = { code: 'print(1)', yjsState: null };
+  const asUser = (user: AuthUser, service: ClassroomService) => createApp({
+    auth: (_req, res, next) => { res.locals.user = user; next(); },
+    classrooms: service,
+  });
+
+  it('student saves own draft', async () => {
+    const repo = repository();
+    const service = new ClassroomService(repo);
+    await service.saveProblemDraft(student, classroom.id, problemId, student.id, draft);
+    expect(repo.upsertProblemDraft).toHaveBeenCalledWith(classroom.id, problemId, student.id, draft);
+    await expect(service.problemDraft(student, classroom.id, problemId, student.id)).resolves.toBeNull();
+  });
+
+  it("student cannot read or save another user's draft", async () => {
+    const repo = repository();
+    const service = new ClassroomService(repo);
+    await expect(service.problemDraft(student, classroom.id, problemId, owner.id)).rejects.toMatchObject({ status: 404 });
+    await expect(service.saveProblemDraft(student, classroom.id, problemId, owner.id, draft)).rejects.toMatchObject({ status: 404 });
+    expect(repo.upsertProblemDraft).not.toHaveBeenCalled();
+  });
+
+  it("teacher saves an active student's draft but not a non-member's", async () => {
+    const repo = repository();
+    const service = new ClassroomService(repo);
+    await service.saveProblemDraft(owner, classroom.id, problemId, student.id, draft);
+    expect(repo.upsertProblemDraft).toHaveBeenCalledWith(classroom.id, problemId, student.id, draft);
+    await expect(service.problemDraft(owner, classroom.id, problemId, student.id)).resolves.toBeNull();
+    await expect(service.saveProblemDraft(owner, classroom.id, problemId, outsider.id, draft)).rejects.toMatchObject({ status: 404 });
+    await expect(service.problemDraft(owner, classroom.id, problemId, outsider.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('rejects problems outside the classroom', async () => {
+    const repo = repository();
+    repo.problemsBelongToClassroom = vi.fn(async () => false);
+    const service = new ClassroomService(repo);
+    await expect(service.problemDraft(student, classroom.id, problemId, student.id)).rejects.toMatchObject({ status: 404 });
+    await expect(service.saveProblemDraft(student, classroom.id, problemId, student.id, draft)).rejects.toMatchObject({ status: 404 });
+    await expect(service.listProblemDrafts(owner, classroom.id, [problemId])).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('outsider and students cannot list drafts', async () => {
+    const service = new ClassroomService(repository());
+    await expect(service.listProblemDrafts(outsider, classroom.id, [problemId])).rejects.toMatchObject({ status: 404 });
+    await expect(service.listProblemDrafts(student, classroom.id, [problemId])).rejects.toMatchObject({ status: 404 });
+    await expect(service.listProblemDrafts(owner, classroom.id, [problemId])).resolves.toEqual([]);
+  });
+
+  it('validates draft input at the HTTP boundary', async () => {
+    const app = asUser(student, new ClassroomService(repository()));
+    const base = `/api/v1/classrooms/${classroom.id}`;
+    const tooLong = await supertest(app).put(`${base}/problems/${problemId}/drafts/${student.id}`)
+      .send({ code: 'x'.repeat(PROBLEM_DRAFT_MAX_CODE_LENGTH + 1), yjsState: null });
+    expect(tooLong.status).toBe(400);
+    const ok = await supertest(app).put(`${base}/problems/${problemId}/drafts/${student.id}`).send(draft);
+    expect(ok.status).toBe(200);
+    expect(ok.body.data).toMatchObject({ problemId, userId: student.id, code: 'print(1)' });
+    const teacherApp = asUser(owner, new ClassroomService(repository()));
+    expect((await supertest(teacherApp).get(`${base}/problem-drafts?problemIds=not-a-uuid`)).status).toBe(400);
+    expect((await supertest(teacherApp).get(`${base}/problem-drafts?problemIds=${problemId},${problemId}`)).status).toBe(200);
+    expect((await supertest(app).get(`${base}/problem-drafts?problemIds=${problemId}`)).status).toBe(403);
+  });
+});
+

@@ -56,6 +56,13 @@ export const openApiDocument = {
       get: { summary: 'Get persisted classroom topic filter for current user', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved filter state' } } },
       put: { summary: 'Save classroom topic filter for current user', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved filter state' } } },
     },
+    '/classrooms/{id}/problems/{problemId}/drafts/{userId}': {
+      get: { summary: 'Get a student problem draft (owner of the draft, or classroom teacher for active students)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'problemId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Draft or null' }, '404': { description: 'Not found' } } },
+      put: { summary: 'Autosave a student problem draft', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'problemId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Saved draft' }, '400': { description: 'Validation error' }, '404': { description: 'Not found' } } },
+    },
+    '/classrooms/{id}/problem-drafts': {
+      get: { summary: 'List active students drafts for up to 50 problems (teacher)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'problemIds', in: 'query', required: true, description: 'Comma-separated problem UUIDs, 1-50', schema: { type: 'string' } }], responses: { '200': { description: 'Drafts without CRDT state' }, '400': { description: 'Validation error' } } },
+    },
     '/classrooms/{id}/live-session': {
       get: { summary: 'Get collaborative live coding session state', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { '200': { description: 'Live session state' } } },
     },

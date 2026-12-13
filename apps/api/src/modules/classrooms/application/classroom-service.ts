@@ -10,6 +10,8 @@ import {
   type ClassroomLiveSessionRunInput,
   type ClassroomLiveSessionStartInput,
   type ClassroomLiveSessionStateInput,
+  type ClassroomProblemDraft,
+  type ClassroomProblemDraftSave,
   type ClassroomPracticeEssayGrade,
   type ClassroomPracticeEssayRunResult,
   type ClassroomPracticeGradeResult,
@@ -539,6 +541,47 @@ export class ClassroomService {
     };
     await this.repository.saveLiveSessionRunResult(id, result);
     return result;
+  }
+
+  /** Đọc bản nháp code của một học sinh; học sinh chỉ đọc được bản của chính mình. */
+  async problemDraft(user: AuthUser, id: string, problemId: string, userId: string): Promise<ClassroomProblemDraft | null> {
+    await this.draftAccess(user, id, problemId, userId);
+    return this.repository.findProblemDraft(id, problemId, userId);
+  }
+
+  /** Lưu bản nháp code; giáo viên chỉ được ghi thay cho học sinh đang active trong lớp. */
+  async saveProblemDraft(
+    user: AuthUser,
+    id: string,
+    problemId: string,
+    userId: string,
+    input: ClassroomProblemDraftSave,
+  ): Promise<ClassroomProblemDraft> {
+    await this.draftAccess(user, id, problemId, userId);
+    return this.repository.upsertProblemDraft(id, problemId, userId, input);
+  }
+
+  /** Giáo viên xem bản nháp (không kèm CRDT state) của các học sinh active cho nhiều bài. */
+  async listProblemDrafts(user: AuthUser, id: string, problemIds: string[]): Promise<ClassroomProblemDraft[]> {
+    await this.managed(user, id);
+    await this.assertProblemsInClassroom(id, problemIds);
+    return this.repository.listProblemDrafts(id, problemIds);
+  }
+
+  private async assertProblemsInClassroom(id: string, problemIds: string[]): Promise<void> {
+    if (!await this.repository.problemsBelongToClassroom(id, [...new Set(problemIds)])) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Problem not found');
+    }
+  }
+
+  /** Quyền truy cập bản nháp: chủ bản nháp, hoặc người quản lý lớp với học sinh active. Từ chối đều trả 404. */
+  private async draftAccess(user: AuthUser, id: string, problemId: string, userId: string): Promise<void> {
+    const classroom = await this.activeAccess(user, id);
+    await this.assertProblemsInClassroom(id, [problemId]);
+    if (userId === user.id) return;
+    if (!this.canManage(user, classroom) || await this.repository.memberStatus(id, userId) !== 'active') {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    }
   }
 
   private sanitizePracticeSet(
