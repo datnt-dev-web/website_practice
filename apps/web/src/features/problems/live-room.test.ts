@@ -3,7 +3,7 @@ import { DRAFT_AUTOSAVE_DELAY_MS, liveRoomChannel } from './live-room';
 
 describe('live room', () => {
   it('builds one shared channel name per classroom problem', () => {
-    expect(liveRoomChannel('class-1', 'problem-1')).toBe('classroom-problem-live:class-1:problem-1');
+    expect(liveRoomChannel('class-1', 'problem-1')).toBe('classroom-problem-room:class-1:problem-1');
   });
 
   it('exposes the draft autosave delay', () => {

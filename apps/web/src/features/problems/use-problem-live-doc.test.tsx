@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { ClassroomProblemDraft } from '@starter/shared';
 import { apiRequest } from '../../services/api';
-import { applyDeterministicSeed, replaceYText, uint8ToBase64 } from '../classrooms/yjs-monaco-binding';
+import { replaceYText, uint8ToBase64 } from '../classrooms/yjs-monaco-binding';
 import { DRAFT_AUTOSAVE_DELAY_MS } from './live-room';
 import { loadRoomDoc, useProblemLiveDoc } from './use-problem-live-doc';
 
@@ -160,7 +160,7 @@ describe('useProblemLiveDoc với bản nháp server', () => {
       expect(putCalls()).toHaveLength(1);
       unmount();
     }
-    expect(fakeChannel.names).toEqual(['classroom-problem-live:c1:p1', 'classroom-problem-live:c1:p1']);
+    expect(fakeChannel.names).toEqual(['classroom-problem-room:c1:p1', 'classroom-problem-room:c1:p1']);
   });
 
   it('nhận cập nhật từ bất kỳ ai trong kênh, kể cả người không phải giáo viên hay chủ bài', async () => {
@@ -231,11 +231,25 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(bodies).toEqual(['x = 2']);
   });
 
-  it('sửa cục bộ thì tự lưu; cập nhật từ xa không kích hoạt lưu', async () => {
+  it('giáo viên có bài cũ trong localStorage thì không di trú vào phòng chung và không lưu nó', async () => {
+    loginAs(TEACHER);
+    window.localStorage.setItem('problem-draft:sum', 'print("model solution")');
     const { result } = setup();
     await advance(0);
     resolveDraft(null);
+    await advance(DRAFT_AUTOSAVE_DELAY_MS * 2);
+    expect(result.current.codeText).toBe(STARTER);
+    expect(JSON.stringify(fakeChannel.send.mock.calls)).not.toContain('model solution');
+    expect(putCalls().some(([, init]) => String(init?.body).includes('model solution'))).toBe(false);
+    expect(putCalls()).toHaveLength(0);
+  });
+
+  it('nạp bản nháp hay seed code mẫu không tự lưu; cập nhật từ xa (broadcast và sync) thì tự lưu sau debounce', async () => {
+    const { result } = setup();
     await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(DRAFT_AUTOSAVE_DELAY_MS * 2);
+    expect(putCalls()).toHaveLength(0);
 
     const remote = new Y.Doc();
     remote.getText('code').insert(0, '# GV');
@@ -245,13 +259,27 @@ describe('useProblemLiveDoc với bản nháp server', () => {
       });
     });
     expect(result.current.codeText).toContain('# GV');
-    await advance(DRAFT_AUTOSAVE_DELAY_MS * 2);
+    // Chưa hết thời gian debounce thì chưa lưu.
+    await advance(DRAFT_AUTOSAVE_DELAY_MS - 1);
     expect(putCalls()).toHaveLength(0);
+    await advance(1);
+    expect(putCalls()).toHaveLength(1);
+    expect(JSON.parse(String(putCalls()[0]![1]?.body)).code).toContain('# GV');
+
+    remote.getText('code').insert(0, '# sửa ');
+    act(() => {
+      fakeChannel.handlers.get('yjs-sync-res')?.({
+        payload: { senderId: 't1', targetTabId: undefined, targetId: STUDENT.id, update: uint8ToBase64(Y.encodeStateAsUpdate(remote)) },
+      });
+    });
+    await advance(DRAFT_AUTOSAVE_DELAY_MS);
+    expect(putCalls()).toHaveLength(2);
+    expect(JSON.parse(String(putCalls()[1]![1]?.body)).code).toContain('# sửa ');
 
     act(() => result.current.setCode('print(2)'));
     await advance(DRAFT_AUTOSAVE_DELAY_MS);
-    expect(putCalls()).toHaveLength(1);
-    expect(JSON.parse(String(putCalls()[0]![1]?.body)).code).toBe('print(2)');
+    expect(putCalls()).toHaveLength(3);
+    expect(JSON.parse(String(putCalls()[2]![1]?.body)).code).toBe('print(2)');
   });
 });
 
@@ -288,9 +316,9 @@ describe('loadRoomDoc với bản nháp chỉ có code', () => {
     expect(merged).toContain('print(2)\n');
   });
 
-  it('không đụng ID với doc đang mở có lịch sử từ seed code mẫu (clientID 0)', () => {
+  it('không đụng ID với doc đang mở có lịch sử từ seed code mẫu', () => {
     const online = new Y.Doc();
-    applyDeterministicSeed(online, STARTER);
+    loadRoomDoc(online, null, STARTER, null);
     replaceYText(online, 'print(1)\n');
     const loaded = new Y.Doc();
     loadRoomDoc(loaded, makeDraft({ code: 'print(2)\n' }), STARTER, null);
@@ -300,5 +328,37 @@ describe('loadRoomDoc với bản nháp chỉ có code', () => {
     expect(merged).toContain('print(1)\n');
     expect(merged).toContain('print(2)\n');
     expect(merged).toHaveLength('print(1)\nprint(2)\n'.length);
+  });
+});
+
+describe('loadRoomDoc khi seed code mẫu', () => {
+  function syncBoth(a: Y.Doc, b: Y.Doc) {
+    const aToB = Y.encodeStateAsUpdate(a, Y.encodeStateVector(b));
+    const bToA = Y.encodeStateAsUpdate(b, Y.encodeStateVector(a));
+    Y.applyUpdate(b, aToB, 'remote-sync');
+    Y.applyUpdate(a, bToA, 'remote-sync');
+  }
+
+  it('code mẫu khác nhau thì hợp nhất ra cả hai đoạn nguyên vẹn, không trộn lẫn', () => {
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    loadRoomDoc(a, null, 'def old():\n    pass\n', null);
+    loadRoomDoc(b, null, 'def new():\n    return 1\n', null);
+    syncBoth(a, b);
+    const merged = a.getText('code').toString();
+    expect(b.getText('code').toString()).toBe(merged);
+    expect(merged).toContain('def old():\n    pass\n');
+    expect(merged).toContain('def new():\n    return 1\n');
+    expect(merged).toHaveLength('def old():\n    pass\n'.length + 'def new():\n    return 1\n'.length);
+  });
+
+  it('cùng code mẫu thì hợp nhất chỉ còn một bản', () => {
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    loadRoomDoc(a, null, STARTER, null);
+    loadRoomDoc(b, null, STARTER, null);
+    syncBoth(a, b);
+    expect(a.getText('code').toString()).toBe(STARTER);
+    expect(b.getText('code').toString()).toBe(STARTER);
   });
 });

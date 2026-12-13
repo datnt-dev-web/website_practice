@@ -26,20 +26,41 @@ import { useProblemDraftSync } from './use-problem-draft-sync';
 type RealtimeChannelLike = ReturnType<ReturnType<typeof getSupabaseBrowser>['channel']>;
 
 const DRAFT_LOAD_ORIGIN = 'draft-load';
+const REMOTE_BROADCAST_ORIGIN = 'remote-broadcast';
+const REMOTE_SYNC_ORIGIN = 'remote-sync';
+/** Origin của cập nhật nhận từ người khác trong phòng. */
+const REMOTE_ORIGINS = new Set<unknown>([REMOTE_BROADCAST_ORIGIN, REMOTE_SYNC_ORIGIN]);
 
-/**
- * clientID seed cho bản nháp chỉ có code, suy ra từ phiên bản bản nháp (FNV-1a 32 bit, khác 0).
- * Người cùng nạp một phiên bản dựng ra struct giống hệt nên hợp nhất không nhân đôi; phiên bản khác nhau
- * thì khác ID nên chỉ hiện trùng chữ chứ không đụng ID với seed code mẫu (clientID 0) mà làm hỏng văn bản.
- */
-export function draftSeedClientId(draft: Pick<ClassroomProblemDraft, 'updatedAt' | 'code'>): number {
-  const version = `${draft.updatedAt}\n${draft.code}`;
+/** Băm văn bản (FNV-1a 32 bit) thành clientID Yjs khác 0 và nhỏ hơn 2^31. */
+function seedClientId(text: string): number {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < version.length; i += 1) {
-    hash ^= version.charCodeAt(i);
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return (hash % 0x7ffffffe) + 1;
+}
+
+/**
+ * clientID seed cho bản nháp chỉ có code, suy ra từ phiên bản bản nháp.
+ * Người cùng nạp một phiên bản dựng ra struct giống hệt nên hợp nhất không nhân đôi; phiên bản khác nhau
+ * thì khác ID nên chỉ hiện trùng chữ chứ không đụng ID với seed khác mà làm hỏng văn bản.
+ */
+export function draftSeedClientId(draft: Pick<ClassroomProblemDraft, 'updatedAt' | 'code'>): number {
+  return seedClientId(`${draft.updatedAt}\n${draft.code}`);
+}
+
+/**
+ * clientID seed cho code mẫu, suy ra từ chính nội dung code mẫu: cùng code mẫu thì struct giống hệt,
+ * code mẫu đổi giữa hai lần seed thì khác ID nên không có hai struct cùng ID mà khác nội dung.
+ */
+export function starterSeedClientId(starterCode: string): number {
+  return seedClientId(`starter\n${starterCode}`);
+}
+
+/** Nhân sự (giáo viên/quản trị) — bài trong localStorage của họ có thể là lời giải mẫu, không đưa vào phòng chung. */
+function isStaffUser(user: UserSummary | undefined): boolean {
+  return Boolean(user && (user.role === 'admin' || user.roles.includes('teacher') || user.roles.includes('admin')));
 }
 
 /**
@@ -65,7 +86,7 @@ export function loadRoomDoc(
     applyDeterministicSeed(ydoc, draft.code, DRAFT_LOAD_ORIGIN, draftSeedClientId(draft));
     return;
   }
-  applyDeterministicSeed(ydoc, starterCode, 'seed-init');
+  applyDeterministicSeed(ydoc, starterCode, 'seed-init', starterSeedClientId(starterCode));
   if (legacyCode !== null) {
     // Ghi bài cũ như một lần sửa cục bộ để được tự lưu lên server.
     replaceYText(ydoc, legacyCode, YJS_LOCAL_ORIGIN);
@@ -122,13 +143,7 @@ export function useProblemLiveDoc({
   const isClassroomOwner = classroomQuery.data?.data.memberStatus === 'owner';
 
   // Chỉ dùng để hiện nhãn "(GV)" trong danh sách người đang mở, không quyết định quyền sửa.
-  const isTeacher = Boolean(
-    editable ||
-      isClassroomOwner ||
-      currentUser?.role === 'admin' ||
-      currentUser?.roles.includes('teacher') ||
-      currentUser?.roles.includes('admin'),
-  );
+  const isTeacher = Boolean(editable || isClassroomOwner || isStaffUser(currentUser));
 
   const currentUserId = currentUser?.id;
   const active = inClassroom && Boolean(currentUserId);
@@ -176,24 +191,29 @@ export function useProblemLiveDoc({
     ydoc.on('update', (update, origin) => {
       setCodeText(yText.toString());
 
-      if (origin !== YJS_LOCAL_ORIGIN) return;
+      const isLocal = origin === YJS_LOCAL_ORIGIN;
+      if (!isLocal && !REMOTE_ORIGINS.has(origin)) return;
       const user = currentUserRef.current;
       if (!user || !canEditRef.current) return;
 
-      void channelRef.current?.send({
-        type: 'broadcast',
-        event: 'yjs-update',
-        payload: { senderId: user.id, senderTabId: tabId, update: uint8ToBase64(update) },
-      });
-      // Chỉ người sửa tự lưu; bên nhận cập nhật từ xa không lưu lại vì người gửi đã tự lưu.
+      if (isLocal) {
+        void channelRef.current?.send({
+          type: 'broadcast',
+          event: 'yjs-update',
+          payload: { senderId: user.id, senderTabId: tabId, update: uint8ToBase64(update) },
+        });
+      }
+      // Lưu cả sửa đổi từ xa: mỗi người có bản nháp riêng, nên phần người khác sửa giúp phải vào bản nháp của mình.
+      // Nạp bản nháp / seed code mẫu không thuộc hai nhánh trên nên mở phòng không kích hoạt lưu.
       scheduleSave(yText.toString(), uint8ToBase64(Y.encodeStateAsUpdate(ydoc)));
     });
 
     const draft = initialDraftRef.current ?? null;
     let legacyCode: string | null = null;
-    if (!draft) {
-      // Di trú bài làm cũ trong localStorage của người dùng hiện tại sang bản nháp server. Giữ nguyên key vì trang
+    if (!draft && !isStaffUser(currentUserRef.current)) {
+      // Di trú bài làm cũ trong localStorage của học sinh sang bản nháp server. Giữ nguyên key vì trang
       // làm bài ngoài lớp cũng dùng nó; chỉ chạy khi chưa có bản nháp server nên sau lần lưu đầu không lặp lại.
+      // Bỏ qua giáo viên/quản trị: localStorage của họ có thể là lời giải mẫu, đưa vào phòng chung là lộ cho học sinh.
       legacyCode = window.localStorage.getItem(`problem-draft:${slugRef.current}`);
     }
     loadRoomDoc(ydoc, draft, starterCodeRef.current, legacyCode);
@@ -254,7 +274,7 @@ export function useProblemLiveDoc({
         if (data.senderTabId ? data.senderTabId === tabId : data.senderId === currentUser.id) return;
         if (!ydocRef.current) return;
         try {
-          Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), 'remote-broadcast');
+          Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), REMOTE_BROADCAST_ORIGIN);
         } catch {
           // Bỏ qua gói CRDT không hợp lệ.
         }
@@ -292,7 +312,7 @@ export function useProblemLiveDoc({
         if (data.targetTabId ? data.targetTabId !== tabId : (data.targetId && data.targetId !== currentUser.id)) return;
         if (!ydocRef.current) return;
         try {
-          Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), 'remote-sync');
+          Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), REMOTE_SYNC_ORIGIN);
         } catch {
           // Bỏ qua nếu gói đồng bộ không hợp lệ.
         }

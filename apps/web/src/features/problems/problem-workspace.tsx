@@ -186,6 +186,8 @@ export function ProblemWorkspacePanel({
   });
 
   const code = classroomId ? liveDoc.codeText : (draftCode ?? item?.starterCode ?? '');
+  // Trong lớp, chưa nạp xong bản nháp (hoặc nạp lỗi) thì chưa cho chạy/nộp để không gửi code rỗng hay code mẫu.
+  const liveDocNotReady = Boolean(classroomId) && !liveDoc.ready;
   const submissionItems = submissions.data?.data ?? [];
 
   function getCurrentCode(): string {
@@ -343,6 +345,9 @@ export function ProblemWorkspacePanel({
                     style={{ marginBottom: 12 }}
                   />
                 )}
+                {classroomId && liveDoc.saveError && (
+                  <Alert type="warning" showIcon title={liveDoc.saveError} style={{ marginBottom: 12 }} />
+                )}
                 {showCodeEditor ? (
                   classroomId ? (
                     <CodeEditor
@@ -379,7 +384,7 @@ export function ProblemWorkspacePanel({
                   <Button
                     icon={<Play size={15} />}
                     loading={runMutation.isPending}
-                    disabled={!code.trim() || submitMutation.isPending}
+                    disabled={!code.trim() || submitMutation.isPending || liveDocNotReady}
                     onClick={() => runMutation.mutate({ code: getCurrentCode(), customInput })}
                   >
                     Chạy thử (Run &amp; Debug)
@@ -388,7 +393,7 @@ export function ProblemWorkspacePanel({
                     type="primary"
                     icon={<Send size={15} />}
                     loading={submitMutation.isPending}
-                    disabled={!code.trim() || runMutation.isPending}
+                    disabled={!code.trim() || runMutation.isPending || liveDocNotReady}
                     onClick={() => submitMutation.mutate(getCurrentCode())}
                   >
                     Nộp bài (Chấm test)
