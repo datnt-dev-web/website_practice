@@ -5,6 +5,7 @@ import { ClassroomService } from '../src/modules/classrooms/application/classroo
 import type { ClassroomPracticeRecord, ClassroomRecord, ClassroomRepository } from '../src/modules/classrooms/domain/classroom-repository.js';
 import type { AuthUser } from '../src/infrastructure/auth/middleware.js';
 import type { PythonRunner } from '../src/infrastructure/judge/python-runner.js';
+import { DRAFT_RATE_LIMIT_PER_MINUTE } from '../src/modules/classrooms/presentation/draft-rate-limit.js';
 import { createApp } from '../src/app/app.js';
 
 const owner: AuthUser = { id: '00000000-0000-4000-8000-000000000001', email: 'teacher@example.test', role: 'member', roles: ['student', 'teacher'] };
@@ -534,5 +535,20 @@ describe('classroom problem drafts', () => {
     expect((await supertest(teacherApp).get(`${base}/problem-drafts?problemIds=${problemId},${problemId}`)).status).toBe(200);
     expect((await supertest(app).get(`${base}/problem-drafts?problemIds=${problemId}`)).status).toBe(403);
   });
-});
 
+  it('draft routes bypass the shared-IP limiter but are limited per user', async () => {
+    const service = new ClassroomService(repository());
+    const app = createApp({
+      auth: (req, res, next) => { res.locals.user = { ...student, id: req.header('x-user') ?? student.id }; next(); },
+      classrooms: service,
+    });
+    const url = `/api/v1/classrooms/${classroom.id}/problems/${problemId}/drafts/${student.id}`;
+    const uid = (n: number) => `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
+    // 130 lần từ cùng một IP nhưng 130 user khác nhau: không user nào vượt hạn mức và IP không bị chặn.
+    const statuses = await Promise.all(Array.from({ length: 130 }, (_, n) => supertest(app).put(url).set('x-user', uid(n)).send(draft).then((r) => r.status)));
+    expect(statuses).not.toContain(429);
+    // Cùng một user vượt hạn mức thì bị chặn; hạn mức tính theo user nên không dùng hết lượt của user khác.
+    const heavy = await Promise.all(Array.from({ length: DRAFT_RATE_LIMIT_PER_MINUTE + 1 }, () => supertest(app).put(url).set('x-user', student.id).send(draft).then((r) => r.status)));
+    expect(heavy.filter((status) => status === 429)).toHaveLength(1);
+  });
+});

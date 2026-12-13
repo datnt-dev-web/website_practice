@@ -22,6 +22,7 @@ import { validateBody } from '../../../common/middleware/validate.js';
 import { sendBinaryFile } from '../../../common/http/send-binary-file.js';
 import { requireRole, type AuthUser } from '../../../infrastructure/auth/middleware.js';
 import { downloadStorageObject } from '../../../infrastructure/storage/storage.js';
+import { createDraftRateLimit } from './draft-rate-limit.js';
 import type { ClassroomService } from '../application/classroom-service.js';
 
 const id = z.uuid();
@@ -34,6 +35,7 @@ export function classroomRoutes(
   downloadFile: (path: string) => Promise<Buffer> = downloadStorageObject,
 ): Router {
   const router = Router();
+  const draftRateLimit = createDraftRateLimit();
   router.get('/', async (_request, response) => response.json({ success: true, data: await service.list(response.locals.user as AuthUser) }));
   router.post('/', requireRole('teacher', 'admin'), validateBody(classroomInputSchema), async (request, response) => {
     response.status(201).json({ success: true, data: await service.create(response.locals.user as AuthUser, request.body) });
@@ -160,14 +162,14 @@ export function classroomRoutes(
     response.json({ success: true, data: await service.saveTopicFilter(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
   });
 
-  router.get('/:id/problem-drafts', requireRole('teacher', 'admin'), async (request, response) => {
+  router.get('/:id/problem-drafts', draftRateLimit, requireRole('teacher', 'admin'), async (request, response) => {
     const problemIds = problemIdsQuery.parse(request.query.problemIds);
     response.json({ success: true, data: await service.listProblemDrafts(response.locals.user as AuthUser, id.parse(request.params.id), problemIds) });
   });
-  router.get('/:id/problems/:problemId/drafts/:userId', async (request, response) => {
+  router.get('/:id/problems/:problemId/drafts/:userId', draftRateLimit, async (request, response) => {
     response.json({ success: true, data: await service.problemDraft(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.problemId), id.parse(request.params.userId)) });
   });
-  router.put('/:id/problems/:problemId/drafts/:userId', validateBody(classroomProblemDraftSaveSchema), async (request, response) => {
+  router.put('/:id/problems/:problemId/drafts/:userId', draftRateLimit, validateBody(classroomProblemDraftSaveSchema), async (request, response) => {
     response.json({ success: true, data: await service.saveProblemDraft(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.problemId), id.parse(request.params.userId), request.body) });
   });
   router.get('/:id/live-session', async (request, response) => {
