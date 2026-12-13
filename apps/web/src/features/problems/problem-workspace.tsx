@@ -345,6 +345,8 @@ export function ProblemWorkspacePanel({
                       theme={mode === 'dark' ? 'vs-dark' : 'light'}
                       height={420}
                       defaultValue={liveDoc.codeText}
+                      // Chỉ cho gõ khi được sửa và Y.Doc đã nạp xong bản nháp, tránh mất chữ gõ sớm.
+                      options={{ readOnly: !(liveDoc.canEdit && liveDoc.ready) }}
                       onMount={(editor, monaco) => liveDoc.handleEditorMount(editor, monaco)}
                     />
                   ) : (

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as Y from 'yjs';
-import type { Classroom, UserSummary } from '@starter/shared';
+import type { Classroom, ClassroomProblemDraft, UserSummary } from '@starter/shared';
 import { accountName } from '@starter/shared';
 import { getSupabaseBrowser } from '../../lib/supabase/browser';
 import { apiRequest } from '../../services/api';
@@ -21,6 +21,7 @@ import {
   type RemotePeerPresence,
 } from '../classrooms/yjs-monaco-binding';
 import { canWriteLiveRoom, liveRoomChannel } from './live-room';
+import { useProblemDraftSync } from './use-problem-draft-sync';
 
 type RealtimeChannelLike = ReturnType<ReturnType<typeof getSupabaseBrowser>['channel']>;
 
@@ -30,6 +31,38 @@ type RealtimeChannelLike = ReturnType<ReturnType<typeof getSupabaseBrowser>['cha
  */
 export const OWN_STUDENT_ROOM = 'own-student-room';
 
+const DRAFT_LOAD_ORIGIN = 'draft-load';
+
+/**
+ * Dựng nội dung ban đầu của Y.Doc phòng học sinh: trạng thái Yjs trên server, rồi tới code trên server,
+ * rồi bài cũ trong localStorage (`legacyCode`, chỉ có khi chính học sinh mở), cuối cùng là code mẫu.
+ */
+function loadRoomDoc(
+  ydoc: Y.Doc,
+  draft: ClassroomProblemDraft | null,
+  starterCode: string,
+  legacyCode: string | null,
+): void {
+  if (draft?.yjsState) {
+    try {
+      Y.applyUpdate(ydoc, base64ToUint8(draft.yjsState), DRAFT_LOAD_ORIGIN);
+      return;
+    } catch {
+      // Trạng thái hỏng thì dựng lại từ code đã lưu kèm.
+    }
+  }
+  if (draft) {
+    // Bản nháp chỉ có code (trạng thái quá lớn): seed tất định để mọi người cùng nạp bản này hợp nhất không nhân đôi.
+    applyDeterministicSeed(ydoc, draft.code, DRAFT_LOAD_ORIGIN);
+    return;
+  }
+  applyDeterministicSeed(ydoc, starterCode, 'seed-init');
+  if (legacyCode !== null) {
+    // Ghi bài cũ như một lần sửa cục bộ để được tự lưu lên server.
+    replaceYText(ydoc, legacyCode, YJS_LOCAL_ORIGIN);
+  }
+}
+
 /**
  * Hook đồng bộ realtime cho IDE bài tập trong lớp học bằng Yjs CRDT + Supabase Realtime.
  * Mỗi học sinh một phòng riêng; học sinh chủ phòng và giáo viên cùng sửa. `studentId` rỗng thì không kết nối.
@@ -37,6 +70,7 @@ export const OWN_STUDENT_ROOM = 'own-student-room';
 export function useProblemLiveDoc({
   classroomId,
   problemId,
+  slug,
   starterCode,
   problemOwnerId,
   editable,
@@ -105,12 +139,22 @@ export function useProblemLiveDoc({
       canWriteLiveRoom(roomStudentId, currentUser.id, new Set(isTeacher ? [currentUser.id] : [])),
   );
 
+  const draftSync = useProblemDraftSync({ classroomId, problemId, studentId: roomStudentId, enabled: active });
+  const { initialDraft, scheduleSave } = draftSync;
+  const draftLoaded = initialDraft !== undefined;
+  // Y.Doc của phòng được khởi tạo ngay trong lượt effect đầu tiên sau khi bản nháp về (cùng lượt với effect
+  // cập nhật tùy chọn của editor), nên cờ này suy ra trực tiếp; trước đó editor chỉ đọc và chưa vào kênh realtime.
+  const ready = active && draftLoaded;
+
   const isTeacherRef = useRef(isTeacher);
   const canEditRef = useRef(canEdit);
   const currentUserRef = useRef(currentUser);
   const roomStudentIdRef = useRef(roomStudentId);
   const problemOwnerIdRef = useRef(problemOwnerId ?? '');
   const classroomOwnerIdRef = useRef(classroomOwnerId ?? '');
+  const initialDraftRef = useRef(initialDraft);
+  // Giữ bài cũ đã lấy khỏi localStorage để lần khởi tạo lại (StrictMode, hoặc vào lại khi lần lưu đầu thất bại) không mất nó.
+  const migratedLegacyRef = useRef<{ key: string; code: string } | null>(null);
 
   useEffect(() => {
     isTeacherRef.current = isTeacher;
@@ -119,10 +163,11 @@ export function useProblemLiveDoc({
     roomStudentIdRef.current = roomStudentId;
     problemOwnerIdRef.current = problemOwnerId ?? '';
     classroomOwnerIdRef.current = classroomOwnerId ?? '';
+    initialDraftRef.current = initialDraft;
     if (isTeacher && currentUser) {
       teacherIdsRef.current.add(currentUser.id);
     }
-  }, [canEdit, classroomOwnerId, currentUser, isTeacher, problemOwnerId, roomStudentId]);
+  }, [canEdit, classroomOwnerId, currentUser, initialDraft, isTeacher, problemOwnerId, roomStudentId]);
 
   /** Kênh công khai nên chỉ nhận cập nhật từ học sinh chủ phòng hoặc giáo viên đã biết. */
   const isAllowedSender = useCallback((senderId: string): boolean => {
@@ -134,9 +179,10 @@ export function useProblemLiveDoc({
     return canWriteLiveRoom(roomOwner, senderId, teacherIds);
   }, []);
 
-  // Khởi tạo Y.Doc cho phòng hiện tại. Phòng học sinh không dùng localStorage (bản nháp sẽ lưu trên server).
+  // Khởi tạo Y.Doc cho phòng hiện tại sau khi đã nạp xong bản nháp server, để không sửa gì trước khi có nội dung gốc.
+  // Effect khai báo sau effect đồng bộ ref nên initialDraftRef đã là bản nháp của phòng này.
   useEffect(() => {
-    if (!active || !problemId || !roomStudentId) {
+    if (!active || !problemId || !roomStudentId || !draftLoaded) {
       unbindRef.current?.();
       unbindRef.current = null;
       ydocRef.current?.destroy();
@@ -159,10 +205,23 @@ export function useProblemLiveDoc({
         event: 'yjs-update',
         payload: { senderId: user.id, senderTabId: tabId, update: uint8ToBase64(update) },
       });
+      // Chỉ người sửa tự lưu; bên nhận cập nhật từ xa không lưu lại vì người gửi đã tự lưu.
+      scheduleSave(yText.toString(), uint8ToBase64(Y.encodeStateAsUpdate(ydoc)));
     });
 
-    // Seed tất định (clientID cố định) để mọi người trong phòng hợp nhất mà không nhân đôi code mẫu.
-    applyDeterministicSeed(ydoc, starterCode, 'seed-init');
+    const draft = initialDraftRef.current ?? null;
+    let legacyCode: string | null = null;
+    if (!draft && currentUserRef.current?.id === roomStudentId) {
+      // Di trú một lần bài làm cũ trong localStorage của chính học sinh sang bản nháp server.
+      const legacyKey = `problem-draft:${slug}`;
+      const migrated = migratedLegacyRef.current;
+      legacyCode = window.localStorage.getItem(legacyKey) ?? (migrated?.key === legacyKey ? migrated.code : null);
+      if (legacyCode !== null) {
+        migratedLegacyRef.current = { key: legacyKey, code: legacyCode };
+        window.localStorage.removeItem(legacyKey);
+      }
+    }
+    loadRoomDoc(ydoc, draft, starterCode, legacyCode);
 
     ydocRef.current = ydoc;
 
@@ -177,11 +236,12 @@ export function useProblemLiveDoc({
       ydoc.destroy();
       if (ydocRef.current === ydoc) ydocRef.current = null;
     };
-  }, [active, problemId, roomStudentId, starterCode, tabId]);
+  }, [active, draftLoaded, problemId, roomStudentId, scheduleSave, slug, starterCode, tabId]);
 
-  // Kết nối kênh Supabase Realtime Broadcast + Presence cho phòng của học sinh.
+  // Kết nối kênh Supabase Realtime Broadcast + Presence cho phòng của học sinh, chỉ sau khi Y.Doc đã khởi tạo
+  // để cập nhật/yêu cầu đồng bộ của người khác không bị bỏ qua hay áp lên doc rỗng.
   useEffect(() => {
-    if (!active || !classroomId || !problemId || !roomStudentId || !currentUser) return;
+    if (!ready || !classroomId || !problemId || !roomStudentId || !currentUser) return;
     const supabase = getSupabaseBrowser();
     const channel = supabase.channel(liveRoomChannel(classroomId, problemId, roomStudentId), {
       config: { presence: { key: `${currentUser.id}:${tabId}` } },
@@ -303,7 +363,7 @@ export function useProblemLiveDoc({
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [active, classroomId, currentUser, isAllowedSender, problemId, roomStudentId, tabId]);
+  }, [classroomId, currentUser, isAllowedSender, problemId, ready, roomStudentId, tabId]);
 
   useEffect(() => {
     if (!connected || !channelRef.current || !currentUser) return;
@@ -416,8 +476,8 @@ export function useProblemLiveDoc({
     connected,
     isTeacher,
     canEdit,
-    // Lỗi lưu bản nháp lên server; chưa lưu server nên tạm luôn null.
-    saveError: null as string | null,
+    ready,
+    saveError: draftSync.saveError,
     onlinePeers,
     remotePeers,
     peerCss,
