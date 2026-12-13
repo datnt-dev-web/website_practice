@@ -281,6 +281,60 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(putCalls()).toHaveLength(3);
     expect(JSON.parse(String(putCalls()[2]![1]?.body)).code).toBe('print(2)');
   });
+
+  it('di chuyển con trỏ gửi qua broadcast, không gọi presence track (Supabase chỉ cho 5 lần/30 giây rồi đóng kênh)', async () => {
+    fakeChannel.track.mockClear();
+    const { result } = setup();
+    await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(0);
+    const tracksAfterJoin = fakeChannel.track.mock.calls.length;
+    expect(tracksAfterJoin).toBeGreaterThan(0);
+
+    let onSelection: (ev: { selection?: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number } }) => void = () => undefined;
+    let column = 1;
+    const fakeEditor = {
+      getModel: () => null,
+      deltaDecorations: () => [],
+      getPosition: () => ({ lineNumber: 1, column }),
+      onDidChangeCursorSelection: (cb: typeof onSelection) => {
+        onSelection = cb;
+      },
+    };
+    act(() => result.current.handleEditorMount(fakeEditor, {}));
+
+    for (let i = 0; i < 20; i += 1) {
+      column = i + 2;
+      onSelection({ selection: { startLineNumber: 1, startColumn: column, endLineNumber: 1, endColumn: column } });
+      await advance(200);
+    }
+
+    expect(fakeChannel.track.mock.calls.length).toBe(tracksAfterJoin);
+    const cursorSends = fakeChannel.send.mock.calls.filter(
+      (call) => (call as unknown as [{ event: string }])[0].event === 'peer-cursor',
+    );
+    expect(cursorSends.length).toBeGreaterThan(0);
+  });
+
+  it('nhận con trỏ của người khác qua broadcast và gắn vào danh sách người đang mở', async () => {
+    const { result } = setup();
+    await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(0);
+
+    const peer = { userId: 't1', tabId: 'tab-gv', username: 't1', color: '#f00', isTeacher: true, canEdit: true, cursor: null, selection: null };
+    act(() => {
+      (fakeChannel as unknown as { presenceState: () => unknown }).presenceState = () => ({ 't1:tab-gv': [peer] });
+      fakeChannel.handlers.get('sync')?.({});
+    });
+    act(() => {
+      fakeChannel.handlers.get('peer-cursor')?.({
+        payload: { senderTabId: 'tab-gv', cursor: { lineNumber: 1, column: 3 }, selection: null },
+      });
+    });
+    expect(result.current.remotePeers).toEqual([{ ...peer, cursor: { lineNumber: 1, column: 3 } }]);
+    (fakeChannel as unknown as { presenceState: () => unknown }).presenceState = () => ({});
+  });
 });
 
 describe('loadRoomDoc với bản nháp chỉ có code', () => {

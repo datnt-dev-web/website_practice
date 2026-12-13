@@ -30,6 +30,15 @@ const REMOTE_BROADCAST_ORIGIN = 'remote-broadcast';
 const REMOTE_SYNC_ORIGIN = 'remote-sync';
 /** Origin của cập nhật nhận từ người khác trong phòng. */
 const REMOTE_ORIGINS = new Set<unknown>([REMOTE_BROADCAST_ORIGIN, REMOTE_SYNC_ORIGIN]);
+/**
+ * Con trỏ gửi bằng broadcast thay vì presence: Supabase Realtime chỉ cho mỗi kênh 5 lần presence trong 30 giây,
+ * vượt là đóng kênh (ClientPresenceRateLimitReached) nên gõ nhiều sẽ mất kết nối liên tục.
+ * Presence chỉ dùng một lần lúc vào phòng để biết ai đang mở.
+ */
+const PEER_CURSOR_EVENT = 'peer-cursor';
+const CURSOR_SEND_DELAY_MS = 80;
+
+type PeerCursor = Pick<RemotePeerPresence, 'cursor' | 'selection'>;
 
 /** Băm văn bản (FNV-1a 32 bit) thành clientID Yjs khác 0 và nhỏ hơn 2^31. */
 function seedClientId(text: string): number {
@@ -118,6 +127,8 @@ export function useProblemLiveDoc({
 
   const [connected, setConnected] = useState(false);
   const [onlinePeers, setOnlinePeers] = useState<RemotePeerPresence[]>([]);
+  // Vị trí con trỏ của người khác theo tabId, nhận qua broadcast (không qua presence).
+  const [peerCursors, setPeerCursors] = useState<Record<string, PeerCursor>>({});
   const [editorReadyCount, setEditorReadyCount] = useState(0);
   const [codeText, setCodeText] = useState('');
 
@@ -317,6 +328,15 @@ export function useProblemLiveDoc({
           // Bỏ qua nếu gói đồng bộ không hợp lệ.
         }
       })
+      .on('broadcast', { event: PEER_CURSOR_EVENT }, ({ payload }: { payload?: unknown }) => {
+        const data = payload as ({ senderTabId?: string } & Partial<PeerCursor>) | undefined;
+        if (!data?.senderTabId || data.senderTabId === tabId) return;
+        const senderTabId = data.senderTabId;
+        setPeerCursors((prev) => ({
+          ...prev,
+          [senderTabId]: { cursor: data.cursor ?? null, selection: data.selection ?? null },
+        }));
+      })
       .on('broadcast', { event: 'yjs-peer-ready' }, ({ payload }: { payload?: unknown }) => {
         const data = payload as { senderTabId?: string } | undefined;
         if (data?.senderTabId === tabId) return;
@@ -352,6 +372,7 @@ export function useProblemLiveDoc({
     return () => {
       setConnected(false);
       setOnlinePeers([]);
+      setPeerCursors({});
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
@@ -387,8 +408,14 @@ export function useProblemLiveDoc({
   }, [editorReadyCount]);
 
   const remotePeers = useMemo(
-    () => onlinePeers.filter((peer) => (peer.tabId ? peer.tabId !== tabId : peer.userId !== currentUser?.id)),
-    [onlinePeers, currentUser?.id, tabId],
+    () =>
+      onlinePeers
+        .filter((peer) => (peer.tabId ? peer.tabId !== tabId : peer.userId !== currentUser?.id))
+        .map((peer) => {
+          const position = peer.tabId ? peerCursors[peer.tabId] : undefined;
+          return position ? { ...peer, ...position } : peer;
+        }),
+    [onlinePeers, peerCursors, currentUser?.id, tabId],
   );
   const peerCss = useMemo(() => buildPeerCursorCss(remotePeers), [remotePeers]);
 
@@ -428,28 +455,26 @@ export function useProblemLiveDoc({
     editor.onDidChangeCursorSelection((ev) => {
       if (cursorTimer) window.clearTimeout(cursorTimer);
       cursorTimer = window.setTimeout(() => {
-        const user = currentUserRef.current;
-        if (!user || !channelRef.current) return;
+        if (!channelRef.current) return;
         const pos = editor.getPosition();
         const sel = ev.selection;
-        void channelRef.current.track({
-          userId: user.id,
-          tabId,
-          username: accountName(user.email),
-          color: peerColorForUser(user.id),
-          isTeacher: isTeacherRef.current,
-          canEdit: canEditRef.current,
-          cursor: pos ? { lineNumber: pos.lineNumber, column: pos.column } : null,
-          selection: sel
-            ? {
-                startLineNumber: sel.startLineNumber,
-                startColumn: sel.startColumn,
-                endLineNumber: sel.endLineNumber,
-                endColumn: sel.endColumn,
-              }
-            : null,
-        } satisfies RemotePeerPresence);
-      }, 80);
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: PEER_CURSOR_EVENT,
+          payload: {
+            senderTabId: tabId,
+            cursor: pos ? { lineNumber: pos.lineNumber, column: pos.column } : null,
+            selection: sel
+              ? {
+                  startLineNumber: sel.startLineNumber,
+                  startColumn: sel.startColumn,
+                  endLineNumber: sel.endLineNumber,
+                  endColumn: sel.endColumn,
+                }
+              : null,
+          } satisfies { senderTabId: string } & PeerCursor,
+        });
+      }, CURSOR_SEND_DELAY_MS);
     });
   }
 
