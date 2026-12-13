@@ -7,7 +7,7 @@ import type { ClassroomProblemDraft } from '@starter/shared';
 import { apiRequest } from '../../services/api';
 import { applyDeterministicSeed, replaceYText, uint8ToBase64 } from '../classrooms/yjs-monaco-binding';
 import { DRAFT_AUTOSAVE_DELAY_MS } from './live-room';
-import { loadRoomDoc, OWN_STUDENT_ROOM, useProblemLiveDoc } from './use-problem-live-doc';
+import { loadRoomDoc, useProblemLiveDoc } from './use-problem-live-doc';
 
 type Handler = (event: { payload?: unknown }) => void;
 
@@ -15,6 +15,7 @@ type Handler = (event: { payload?: unknown }) => void;
 const fakeChannel = {
   handlers: new Map<string, Handler>(),
   subscribed: false,
+  names: [] as string[],
   on(_type: string, filter: { event: string }, handler: Handler) {
     fakeChannel.handlers.set(filter.event, handler);
     return fakeChannel;
@@ -31,14 +32,29 @@ const fakeChannel = {
 
 vi.mock('../../services/api', () => ({ apiRequest: vi.fn() }));
 vi.mock('../../lib/supabase/browser', () => ({
-  getSupabaseBrowser: () => ({ channel: () => fakeChannel, removeChannel: vi.fn() }),
+  getSupabaseBrowser: () => ({
+    channel: (name: string) => {
+      fakeChannel.names.push(name);
+      return fakeChannel;
+    },
+    removeChannel: vi.fn(),
+  }),
 }));
 
 const apiRequestMock = vi.mocked(apiRequest);
-const DRAFT_PATH = '/classrooms/c1/problems/p1/drafts/s1';
+const STUDENT = { id: 's1', email: 's1@example.com', role: 'student', roles: ['student'] };
+const TEACHER = { id: 't1', email: 't1@example.com', role: 'student', roles: ['teacher'] };
 const STARTER = 'def solve():\n    pass\n';
 
 let resolveDraft: (draft: ClassroomProblemDraft | null) => void = () => undefined;
+let me = STUDENT;
+let DRAFT_PATH = '';
+
+/** Đổi người đăng nhập; bản nháp luôn nằm ở `drafts/{id của chính người đó}`. */
+function loginAs(user: typeof STUDENT) {
+  me = user;
+  DRAFT_PATH = `/classrooms/c1/problems/p1/drafts/${user.id}`;
+}
 
 function makeDraft(partial: Partial<ClassroomProblemDraft>): ClassroomProblemDraft {
   return {
@@ -65,8 +81,6 @@ function setup() {
         problemId: 'p1',
         slug: 'sum',
         starterCode,
-        problemOwnerId: 't1',
-        studentId: OWN_STUDENT_ROOM,
         enabled: true,
       }),
     { wrapper, initialProps: { starterCode: STARTER } },
@@ -89,11 +103,13 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     window.localStorage.clear();
     fakeChannel.handlers.clear();
     fakeChannel.subscribed = false;
+    fakeChannel.names = [];
     fakeChannel.send.mockClear();
+    loginAs(STUDENT);
     apiRequestMock.mockReset();
     apiRequestMock.mockImplementation(async (path, init) => {
       if (path === '/auth/me') {
-        return { success: true, data: { id: 's1', email: 's1@example.com', role: 'student', roles: ['student'] } };
+        return { success: true, data: me };
       }
       if (path === '/classrooms/c1') return { success: true, data: { ownerId: 't1', memberStatus: 'active' } };
       if (path === DRAFT_PATH && init?.method === 'PUT') return { success: true, data: makeDraft({}) };
@@ -130,6 +146,39 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(fakeChannel.send).toHaveBeenCalledWith(expect.objectContaining({ event: 'yjs-sync-req' }));
   });
 
+  it('giáo viên và học sinh cùng bài vào cùng một kênh, mỗi người nạp và lưu bản nháp của chính mình', async () => {
+    for (const user of [TEACHER, STUDENT]) {
+      loginAs(user);
+      const { result, unmount } = setup();
+      await advance(0);
+      expect(result.current.canEdit).toBe(true);
+      expect(apiRequestMock).toHaveBeenCalledWith(DRAFT_PATH);
+      resolveDraft(null);
+      await advance(0);
+      act(() => result.current.setCode(`# ${user.id}`));
+      await advance(DRAFT_AUTOSAVE_DELAY_MS);
+      expect(putCalls()).toHaveLength(1);
+      unmount();
+    }
+    expect(fakeChannel.names).toEqual(['classroom-problem-live:c1:p1', 'classroom-problem-live:c1:p1']);
+  });
+
+  it('nhận cập nhật từ bất kỳ ai trong kênh, kể cả người không phải giáo viên hay chủ bài', async () => {
+    const { result } = setup();
+    await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(0);
+
+    const remote = new Y.Doc();
+    remote.getText('code').insert(0, '# bạn khác ');
+    act(() => {
+      fakeChannel.handlers.get('yjs-update')?.({
+        payload: { senderId: 'stranger', senderTabId: 'other', update: uint8ToBase64(Y.encodeStateAsUpdate(remote)) },
+      });
+    });
+    expect(result.current.codeText).toContain('# bạn khác ');
+  });
+
   it('bản nháp chỉ có code (yjsState null) thì nạp code, không dùng code mẫu', async () => {
     const { result } = setup();
     await advance(0);
@@ -138,7 +187,7 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(result.current.codeText).toBe('x = 1');
   });
 
-  it('chưa có bản nháp: di trú bài trong localStorage của chính học sinh, giữ key và tự lưu lên server', async () => {
+  it('chưa có bản nháp: di trú bài trong localStorage của người dùng hiện tại, giữ key và tự lưu lên server', async () => {
     window.localStorage.setItem('problem-draft:sum', 'print("legacy")');
     const { result } = setup();
     await advance(0);

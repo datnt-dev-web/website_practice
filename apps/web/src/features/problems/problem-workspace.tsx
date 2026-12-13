@@ -55,7 +55,7 @@ import { useColorMode } from '../../providers/app-providers';
 import { useMascotActions } from '../../providers/mascot-provider';
 import { apiRequest } from '../../services/api';
 import { supabaseConfigured } from '../../lib/supabase/config';
-import { OWN_STUDENT_ROOM, useProblemLiveDoc } from './use-problem-live-doc';
+import { useProblemLiveDoc } from './use-problem-live-doc';
 import styles from './problem-workspace.module.css';
 
 const SolutionPreview = dynamic(() => import('../../components/common/solution-preview').then((m) => m.SolutionPreview), {
@@ -107,10 +107,7 @@ export function ProblemWorkspacePanel({
     problemId: item?.id,
     slug,
     starterCode: item?.starterCode ?? '',
-    problemOwnerId: item?.ownerId,
     editable: item?.editable,
-    // Học sinh vào phòng của chính mình; giáo viên tạm chưa vào phòng nào cho tới khi có bộ chọn học sinh.
-    studentId: OWN_STUDENT_ROOM,
     enabled: enabled && Boolean(classroomId),
   });
 
