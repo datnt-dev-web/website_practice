@@ -20,22 +20,27 @@ import {
   YJS_LOCAL_ORIGIN,
   type RemotePeerPresence,
 } from '../classrooms/yjs-monaco-binding';
+import { canWriteLiveRoom, liveRoomChannel } from './live-room';
 
 type RealtimeChannelLike = ReturnType<ReturnType<typeof getSupabaseBrowser>['channel']>;
 
-function readSavedProblemDraft(slug: string): string | null {
-  if (typeof window === 'undefined') return null;
-  return window.localStorage.getItem(`problem-draft:${slug}`);
-}
+/**
+ * Giá trị `studentId` đặc biệt: hook tự chọn phòng theo người đang đăng nhập — học sinh vào phòng của chính mình,
+ * giáo viên chưa vào phòng nào. Cần vì chỉ hook mới biết người dùng có phải giáo viên hay không.
+ */
+export const OWN_STUDENT_ROOM = 'own-student-room';
 
-/** Hook đồng bộ realtime mặc định cho IDE bài tập trong lớp học bằng Yjs CRDT + Supabase Realtime. */
+/**
+ * Hook đồng bộ realtime cho IDE bài tập trong lớp học bằng Yjs CRDT + Supabase Realtime.
+ * Mỗi học sinh một phòng riêng; học sinh chủ phòng và giáo viên cùng sửa. `studentId` rỗng thì không kết nối.
+ */
 export function useProblemLiveDoc({
   classroomId,
   problemId,
-  slug,
   starterCode,
   problemOwnerId,
   editable,
+  studentId,
   enabled,
 }: {
   classroomId?: string | undefined;
@@ -44,16 +49,16 @@ export function useProblemLiveDoc({
   starterCode: string;
   problemOwnerId?: string | undefined;
   editable?: boolean | undefined;
+  studentId: string | undefined;
   enabled: boolean;
 }) {
-  const active = enabled && Boolean(classroomId) && Boolean(problemId);
+  const inClassroom = enabled && Boolean(classroomId) && Boolean(problemId);
   const [tabId] = useState(createLiveTabId);
 
   const [connected, setConnected] = useState(false);
   const [onlinePeers, setOnlinePeers] = useState<RemotePeerPresence[]>([]);
-  const [coEditorIds, setCoEditorIds] = useState<string[]>([]);
   const [editorReadyCount, setEditorReadyCount] = useState(0);
-  const [codeText, setCodeText] = useState<string>(() => readSavedProblemDraft(slug) ?? starterCode);
+  const [codeText, setCodeText] = useState('');
 
   const editorRef = useRef<Parameters<typeof bindYTextToMonaco>[2] | null>(null);
   const monacoRef = useRef<Parameters<typeof bindYTextToMonaco>[3] | null>(null);
@@ -62,8 +67,6 @@ export function useProblemLiveDoc({
   const channelRef = useRef<RealtimeChannelLike | null>(null);
   const decorationsRef = useRef<string[]>([]);
   const teacherIdsRef = useRef<Set<string>>(new Set());
-  const receivedRemoteSyncRef = useRef(false);
-  const studentRestoreTimerRef = useRef<number | null>(null);
 
   const principal = useQuery({
     queryKey: ['me'],
@@ -74,7 +77,7 @@ export function useProblemLiveDoc({
 
   const classroomQuery = useQuery({
     queryKey: ['classroom', classroomId],
-    enabled: active,
+    enabled: inClassroom,
     queryFn: () => apiRequest<Classroom>(`/classrooms/${classroomId}`),
   });
   const classroomOwnerId = classroomQuery.data?.data.ownerId;
@@ -87,38 +90,53 @@ export function useProblemLiveDoc({
       currentUser?.roles.includes('teacher') ||
       currentUser?.roles.includes('admin'),
   );
-  const canBroadcast = Boolean(isTeacher || (currentUser && coEditorIds.includes(currentUser.id)));
+
+  // Chỉ chọn phòng "của chính mình" khi đã biết chắc người dùng có phải giáo viên không,
+  // tránh giáo viên lỡ vào phòng mang id của mình trong lúc dữ liệu lớp còn đang tải.
+  const ownRoomResolved = Boolean(currentUser) && classroomQuery.isFetched;
+  let roomStudentId: string | undefined = studentId;
+  if (studentId === OWN_STUDENT_ROOM) {
+    roomStudentId = ownRoomResolved && !isTeacher ? currentUser?.id : undefined;
+  }
+  const active = inClassroom && Boolean(roomStudentId);
+  const canEdit = Boolean(
+    currentUser &&
+      roomStudentId &&
+      canWriteLiveRoom(roomStudentId, currentUser.id, new Set(isTeacher ? [currentUser.id] : [])),
+  );
 
   const isTeacherRef = useRef(isTeacher);
-  const canBroadcastRef = useRef(canBroadcast);
+  const canEditRef = useRef(canEdit);
   const currentUserRef = useRef(currentUser);
-  const coEditorIdsRef = useRef(coEditorIds);
+  const roomStudentIdRef = useRef(roomStudentId);
   const problemOwnerIdRef = useRef(problemOwnerId ?? '');
   const classroomOwnerIdRef = useRef(classroomOwnerId ?? '');
 
   useEffect(() => {
     isTeacherRef.current = isTeacher;
-    canBroadcastRef.current = canBroadcast;
+    canEditRef.current = canEdit;
     currentUserRef.current = currentUser;
-    coEditorIdsRef.current = coEditorIds;
+    roomStudentIdRef.current = roomStudentId;
     problemOwnerIdRef.current = problemOwnerId ?? '';
     classroomOwnerIdRef.current = classroomOwnerId ?? '';
     if (isTeacher && currentUser) {
       teacherIdsRef.current.add(currentUser.id);
     }
-  }, [canBroadcast, classroomOwnerId, coEditorIds, currentUser, isTeacher, problemOwnerId]);
+  }, [canEdit, classroomOwnerId, currentUser, isTeacher, problemOwnerId, roomStudentId]);
 
-  const teacherStorageKey = classroomId && problemId ? `problem-live-yjs:${classroomId}:${problemId}` : null;
-
+  /** Kênh công khai nên chỉ nhận cập nhật từ học sinh chủ phòng hoặc giáo viên đã biết. */
   const isAllowedSender = useCallback((senderId: string): boolean => {
-    if (senderId === problemOwnerIdRef.current || senderId === classroomOwnerIdRef.current) return true;
-    if (teacherIdsRef.current.has(senderId)) return true;
-    return coEditorIdsRef.current.includes(senderId);
+    const roomOwner = roomStudentIdRef.current;
+    if (!roomOwner) return false;
+    const teacherIds = new Set(teacherIdsRef.current);
+    if (problemOwnerIdRef.current) teacherIds.add(problemOwnerIdRef.current);
+    if (classroomOwnerIdRef.current) teacherIds.add(classroomOwnerIdRef.current);
+    return canWriteLiveRoom(roomOwner, senderId, teacherIds);
   }, []);
 
-  // Khởi tạo Y.Doc cho bài tập hiện tại.
+  // Khởi tạo Y.Doc cho phòng hiện tại. Phòng học sinh không dùng localStorage (bản nháp sẽ lưu trên server).
   useEffect(() => {
-    if (!active || !problemId) {
+    if (!active || !problemId || !roomStudentId) {
       unbindRef.current?.();
       unbindRef.current = null;
       ydocRef.current?.destroy();
@@ -126,23 +144,15 @@ export function useProblemLiveDoc({
       return;
     }
 
-    receivedRemoteSyncRef.current = false;
     const ydoc = new Y.Doc();
     const yText = ydoc.getText('code');
 
     ydoc.on('update', (update, origin) => {
-      const currentText = yText.toString();
-      setCodeText(currentText);
-
-      if (isTeacherRef.current && teacherStorageKey && typeof window !== 'undefined') {
-        window.localStorage.setItem(teacherStorageKey, uint8ToBase64(Y.encodeStateAsUpdate(ydoc)));
-      } else if (!isTeacherRef.current && origin === YJS_LOCAL_ORIGIN && typeof window !== 'undefined') {
-        window.localStorage.setItem(`problem-draft:${slug}`, currentText);
-      }
+      setCodeText(yText.toString());
 
       if (origin !== YJS_LOCAL_ORIGIN) return;
       const user = currentUserRef.current;
-      if (!user || !canBroadcastRef.current) return;
+      if (!user || !canEditRef.current) return;
 
       void channelRef.current?.send({
         type: 'broadcast',
@@ -151,22 +161,8 @@ export function useProblemLiveDoc({
       });
     });
 
-    let restoredTeacherState = false;
-    if (isTeacher && teacherStorageKey && typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(teacherStorageKey);
-      if (saved) {
-        try {
-          Y.applyUpdate(ydoc, base64ToUint8(saved), 'local-restore');
-          restoredTeacherState = true;
-        } catch {
-          restoredTeacherState = false;
-        }
-      }
-    }
-
-    if (!restoredTeacherState) {
-      applyDeterministicSeed(ydoc, starterCode, 'seed-init');
-    }
+    // Seed tất định (clientID cố định) để mọi người trong phòng hợp nhất mà không nhân đôi code mẫu.
+    applyDeterministicSeed(ydoc, starterCode, 'seed-init');
 
     ydocRef.current = ydoc;
 
@@ -176,19 +172,18 @@ export function useProblemLiveDoc({
     }
 
     return () => {
-      if (studentRestoreTimerRef.current) window.clearTimeout(studentRestoreTimerRef.current);
       unbindRef.current?.();
       unbindRef.current = null;
       ydoc.destroy();
       if (ydocRef.current === ydoc) ydocRef.current = null;
     };
-  }, [active, isTeacher, problemId, slug, starterCode, tabId, teacherStorageKey]);
+  }, [active, problemId, roomStudentId, starterCode, tabId]);
 
-  // Kết nối kênh Supabase Realtime Broadcast + Presence cho (classroomId, problemId).
+  // Kết nối kênh Supabase Realtime Broadcast + Presence cho phòng của học sinh.
   useEffect(() => {
-    if (!active || !classroomId || !problemId || !currentUser) return;
+    if (!active || !classroomId || !problemId || !roomStudentId || !currentUser) return;
     const supabase = getSupabaseBrowser();
-    const channel = supabase.channel(`classroom-problem-live:${classroomId}:${problemId}`, {
+    const channel = supabase.channel(liveRoomChannel(classroomId, problemId, roomStudentId), {
       config: { presence: { key: `${currentUser.id}:${tabId}` } },
     });
     channelRef.current = channel;
@@ -226,7 +221,6 @@ export function useProblemLiveDoc({
         if (!data?.senderId || !data.update) return;
         if (data.senderTabId ? data.senderTabId === tabId : data.senderId === currentUser.id) return;
         if (!isAllowedSender(data.senderId) || !ydocRef.current) return;
-        receivedRemoteSyncRef.current = true;
         try {
           Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), 'remote-broadcast');
         } catch {
@@ -237,7 +231,7 @@ export function useProblemLiveDoc({
         const data = payload as { senderId?: string; senderTabId?: string; stateVector?: string } | undefined;
         if (!data?.senderId || !data.stateVector) return;
         if (data.senderTabId ? data.senderTabId === tabId : data.senderId === currentUser.id) return;
-        if (!ydocRef.current || !canBroadcastRef.current) return;
+        if (!ydocRef.current || !canEditRef.current) return;
         try {
           const diff = Y.encodeStateAsUpdate(ydocRef.current, base64ToUint8(data.stateVector));
           void channel.send({
@@ -249,7 +243,6 @@ export function useProblemLiveDoc({
               targetId: data.senderId,
               targetTabId: data.senderTabId,
               update: uint8ToBase64(diff),
-              coEditorIds: isTeacherRef.current ? coEditorIdsRef.current : undefined,
             },
           });
         } catch {
@@ -262,20 +255,10 @@ export function useProblemLiveDoc({
           targetId?: string;
           targetTabId?: string;
           update?: string;
-          coEditorIds?: string[];
         } | undefined;
-        if (!data?.update) return;
+        if (!data?.senderId || !data.update) return;
         if (data.targetTabId ? data.targetTabId !== tabId : (data.targetId && data.targetId !== currentUser.id)) return;
-        if (data.senderId && !isAllowedSender(data.senderId)) return;
-        if (Array.isArray(data.coEditorIds)) {
-          setCoEditorIds(data.coEditorIds);
-        }
-        if (!ydocRef.current) return;
-        receivedRemoteSyncRef.current = true;
-        if (studentRestoreTimerRef.current) {
-          window.clearTimeout(studentRestoreTimerRef.current);
-          studentRestoreTimerRef.current = null;
-        }
+        if (!isAllowedSender(data.senderId) || !ydocRef.current) return;
         try {
           Y.applyUpdate(ydocRef.current, base64ToUint8(data.update), 'remote-sync');
         } catch {
@@ -286,12 +269,6 @@ export function useProblemLiveDoc({
         const data = payload as { senderTabId?: string } | undefined;
         if (data?.senderTabId === tabId) return;
         requestSync();
-      })
-      .on('broadcast', { event: 'co-editors' }, ({ payload }: { payload?: unknown }) => {
-        const data = payload as { senderId?: string; editorUserIds?: string[] } | undefined;
-        if (!data?.senderId || !Array.isArray(data.editorUserIds)) return;
-        if (!isAllowedSender(data.senderId)) return;
-        setCoEditorIds(data.editorUserIds);
       })
       .subscribe((status: string) => {
         const isJoined = status === 'SUBSCRIBED';
@@ -304,40 +281,29 @@ export function useProblemLiveDoc({
           username: myUsername,
           color: myColor,
           isTeacher: isTeacherRef.current,
-          canEdit: canBroadcastRef.current,
+          canEdit: canEditRef.current,
           cursor: null,
           selection: null,
         } satisfies RemotePeerPresence);
 
+        // Hỏi phần còn thiếu từ người đã trong phòng, rồi báo để họ hỏi lại phần mà tab này có.
         requestSync();
-        if (canBroadcastRef.current) {
+        if (canEditRef.current) {
           void channel.send({
             type: 'broadcast',
             event: 'yjs-peer-ready',
             payload: { senderId: currentUser.id, senderTabId: tabId },
           });
-        } else {
-          // Nếu giáo viên không online sau 450ms, khôi phục bài làm cá nhân đã lưu của học sinh (nếu có).
-          studentRestoreTimerRef.current = window.setTimeout(() => {
-            if (receivedRemoteSyncRef.current || !ydocRef.current) return;
-            const savedDraft = readSavedProblemDraft(slug);
-            if (savedDraft !== null && savedDraft !== ydocRef.current.getText('code').toString()) {
-              replaceYText(ydocRef.current, savedDraft, 'student-restore');
-            }
-          }, 450);
         }
       });
 
     return () => {
       setConnected(false);
+      setOnlinePeers([]);
       channelRef.current = null;
-      if (studentRestoreTimerRef.current) {
-        window.clearTimeout(studentRestoreTimerRef.current);
-        studentRestoreTimerRef.current = null;
-      }
       void supabase.removeChannel(channel);
     };
-  }, [active, classroomId, currentUser, isAllowedSender, problemId, slug, tabId]);
+  }, [active, classroomId, currentUser, isAllowedSender, problemId, roomStudentId, tabId]);
 
   useEffect(() => {
     if (!connected || !channelRef.current || !currentUser) return;
@@ -347,11 +313,11 @@ export function useProblemLiveDoc({
       username: accountName(currentUser.email),
       color: peerColorForUser(currentUser.id),
       isTeacher,
-      canEdit: canBroadcast,
+      canEdit,
       cursor: null,
       selection: null,
     } satisfies RemotePeerPresence);
-  }, [canBroadcast, connected, currentUser, isTeacher, tabId]);
+  }, [canEdit, connected, currentUser, isTeacher, tabId]);
 
   useEffect(() => {
     if (!editorRef.current || !monacoRef.current || !ydocRef.current) return;
@@ -420,7 +386,7 @@ export function useProblemLiveDoc({
           username: accountName(user.email),
           color: peerColorForUser(user.id),
           isTeacher: isTeacherRef.current,
-          canEdit: canBroadcastRef.current,
+          canEdit: canEditRef.current,
           cursor: pos ? { lineNumber: pos.lineNumber, column: pos.column } : null,
           selection: sel
             ? {
@@ -435,46 +401,29 @@ export function useProblemLiveDoc({
     });
   }
 
-  function toggleCoEditor(studentId: string, allow: boolean) {
-    if (!isTeacher || !currentUser) return;
-    const nextIds = allow
-      ? [...new Set([...coEditorIds, studentId])]
-      : coEditorIds.filter((id) => id !== studentId);
-    setCoEditorIds(nextIds);
-    void channelRef.current?.send({
-      type: 'broadcast',
-      event: 'co-editors',
-      payload: { senderId: currentUser.id, editorUserIds: nextIds },
-    });
-  }
+  // Chưa vào phòng nào (vd. giáo viên chưa chọn học sinh) thì hiển thị code mẫu.
+  const shownCode = active ? codeText : starterCode;
 
   function getCode(): string {
-    return ydocRef.current?.getText('code').toString() ?? codeText;
+    return ydocRef.current?.getText('code').toString() ?? shownCode;
   }
 
-  function setCode(nextCode: string, clearStudentDraft = false) {
-    if (clearStudentDraft && typeof window !== 'undefined') {
-      window.localStorage.removeItem(`problem-draft:${slug}`);
-    }
-    if (ydocRef.current) {
-      replaceYText(ydocRef.current, nextCode, YJS_LOCAL_ORIGIN);
-    } else {
-      setCodeText(nextCode);
-    }
+  function setCode(nextCode: string) {
+    if (ydocRef.current) replaceYText(ydocRef.current, nextCode, YJS_LOCAL_ORIGIN);
   }
 
   return {
     connected,
     isTeacher,
-    canBroadcast,
+    canEdit,
+    // Lỗi lưu bản nháp lên server; chưa lưu server nên tạm luôn null.
+    saveError: null as string | null,
     onlinePeers,
     remotePeers,
     peerCss,
-    coEditorIds,
-    codeText,
+    codeText: shownCode,
     getCode,
     setCode,
-    toggleCoEditor,
     handleEditorMount,
   };
 }

@@ -20,7 +20,6 @@ import {
   Input,
   Skeleton,
   Space,
-  Switch,
   Table,
   Tabs,
   Tag,
@@ -56,7 +55,7 @@ import { useColorMode } from '../../providers/app-providers';
 import { useMascotActions } from '../../providers/mascot-provider';
 import { apiRequest } from '../../services/api';
 import { supabaseConfigured } from '../../lib/supabase/config';
-import { useProblemLiveDoc } from './use-problem-live-doc';
+import { OWN_STUDENT_ROOM, useProblemLiveDoc } from './use-problem-live-doc';
 import styles from './problem-workspace.module.css';
 
 const SolutionPreview = dynamic(() => import('../../components/common/solution-preview').then((m) => m.SolutionPreview), {
@@ -110,6 +109,8 @@ export function ProblemWorkspacePanel({
     starterCode: item?.starterCode ?? '',
     problemOwnerId: item?.ownerId,
     editable: item?.editable,
+    // Học sinh vào phòng của chính mình; giáo viên tạm chưa vào phòng nào cho tới khi có bộ chọn học sinh.
+    studentId: OWN_STUDENT_ROOM,
     enabled: enabled && Boolean(classroomId),
   });
 
@@ -208,7 +209,7 @@ export function ProblemWorkspacePanel({
   function resetToStarter() {
     setHintResult(null);
     if (classroomId) {
-      liveDoc.setCode(item?.starterCode ?? '', true);
+      liveDoc.setCode(item?.starterCode ?? '');
       return;
     }
     setDraftCode(null);
@@ -331,21 +332,6 @@ export function ProblemWorkspacePanel({
                           {peer.isTeacher ? ' (GV)' : ''}
                           {peer.cursor ? ` · D${peer.cursor.lineNumber}` : ''}
                         </span>
-                        {liveDoc.isTeacher && !peer.isTeacher && (
-                          <Tooltip
-                            title={
-                              liveDoc.coEditorIds.includes(peer.userId)
-                                ? 'Tắt quyền cùng sửa trực tiếp'
-                                : 'Cho phép học sinh cùng sửa trực tiếp'
-                            }
-                          >
-                            <Switch
-                              size="small"
-                              checked={liveDoc.coEditorIds.includes(peer.userId)}
-                              onChange={(checked) => liveDoc.toggleCoEditor(peer.userId, checked)}
-                            />
-                          </Tooltip>
-                        )}
                       </Tag>
                     ))}
                   </Space>
