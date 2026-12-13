@@ -13,4 +13,20 @@ describe('MarkdownView', () => {
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelector('a')?.getAttribute('href') ?? '').not.toMatch(/^javascript:/i);
   });
+
+  it('renders LaTeX formulas written with $...$, $$...$$ or inside inline code', async () => {
+    const { container } = render(
+      <MarkdownView source={'Diện tích $S = \\pi R^2$.\n\n$$V = \\frac{4}{3}\\pi R^3$$\n\nThể tích: `V = \\frac{4}{3}\\pi R^3`'} />,
+    );
+    await waitFor(() => expect(container.querySelectorAll('.katex').length).toBe(3));
+    expect(container.querySelector('.katex-display')).not.toBeNull();
+    expect(container.textContent).not.toContain('\\frac');
+  });
+
+  it('keeps ordinary inline code and dollar amounts untouched', async () => {
+    const { container } = render(<MarkdownView source={'Dùng `print("a\\n")` và `round(x, 2)`; giá $5 và $10.'} />);
+    await waitFor(() => expect(container.querySelectorAll('code').length).toBe(2));
+    expect(container.querySelector('.katex')).toBeNull();
+    expect(container.textContent).toContain('$5 và $10');
+  });
 });
