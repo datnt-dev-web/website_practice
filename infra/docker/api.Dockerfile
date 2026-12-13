@@ -11,7 +11,10 @@ COPY . .
 RUN npm run build -w @starter/shared && npm run build -w @starter/api
 
 FROM node:24-alpine
+# Trình chấm bài (python-runner) gọi Python 3 qua child_process; image node không có sẵn nên phải cài.
+RUN apk add --no-cache python3
 ENV NODE_ENV=production
+ENV PYTHON_BIN=/usr/bin/python3
 WORKDIR /app
 COPY --from=build /app/package*.json ./
 COPY --from=build /app/node_modules ./node_modules
