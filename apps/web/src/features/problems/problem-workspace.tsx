@@ -337,6 +337,15 @@ export function ProblemWorkspacePanel({
                   </Space>
                 )}
 
+                {classroomId && liveDoc.loadError && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    title={liveDoc.loadError}
+                    action={<Button size="small" onClick={liveDoc.retryLoad}>Thử lại</Button>}
+                    style={{ marginBottom: 12 }}
+                  />
+                )}
                 {showCodeEditor ? (
                   classroomId ? (
                     <CodeEditor

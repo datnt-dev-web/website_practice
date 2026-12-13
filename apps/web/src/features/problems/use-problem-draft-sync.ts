@@ -11,6 +11,7 @@ import { apiRequest } from '../../services/api';
 import { DRAFT_AUTOSAVE_DELAY_MS } from './live-room';
 
 export const DRAFT_SAVE_ERROR_MESSAGE = 'Không lưu được bản nháp, hãy sao chép code để tránh mất bài.';
+export const DRAFT_LOAD_ERROR_MESSAGE = 'Không tải được bản nháp. Bấm Thử lại.';
 
 type PendingSave = { path: string; body: ClassroomProblemDraftSave };
 
@@ -47,6 +48,11 @@ export function useProblemDraftSync({
   });
   const initialDraft: ClassroomProblemDraft | null | undefined =
     draftPath && draftQuery.isSuccess ? (draftQuery.data.data ?? null) : undefined;
+  const { refetch } = draftQuery;
+  // Không tải được thì không seed code mẫu (có thể lưu đè bản nháp thật); để người dùng bấm thử lại.
+  const retryLoad = useCallback(() => {
+    void refetch();
+  }, [refetch]);
 
   // Ghi nhớ phòng bị lỗi lưu để lỗi của phòng cũ không hiện sang phòng mới.
   const [failedPath, setFailedPath] = useState<string | null>(null);
@@ -91,6 +97,8 @@ export function useProblemDraftSync({
 
   return {
     initialDraft,
+    loadError: draftPath && draftQuery.isError ? DRAFT_LOAD_ERROR_MESSAGE : null,
+    retryLoad,
     scheduleSave,
     saveError: draftPath && failedPath === draftPath ? DRAFT_SAVE_ERROR_MESSAGE : null,
   };

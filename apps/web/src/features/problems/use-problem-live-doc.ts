@@ -34,10 +34,25 @@ export const OWN_STUDENT_ROOM = 'own-student-room';
 const DRAFT_LOAD_ORIGIN = 'draft-load';
 
 /**
+ * clientID seed cho bản nháp chỉ có code, suy ra từ phiên bản bản nháp (FNV-1a 32 bit, khác 0).
+ * Người cùng nạp một phiên bản dựng ra struct giống hệt nên hợp nhất không nhân đôi; phiên bản khác nhau
+ * thì khác ID nên chỉ hiện trùng chữ chứ không đụng ID với seed code mẫu (clientID 0) mà làm hỏng văn bản.
+ */
+export function draftSeedClientId(draft: Pick<ClassroomProblemDraft, 'updatedAt' | 'code'>): number {
+  const version = `${draft.updatedAt}\n${draft.code}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < version.length; i += 1) {
+    hash ^= version.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return (hash % 0x7ffffffe) + 1;
+}
+
+/**
  * Dựng nội dung ban đầu của Y.Doc phòng học sinh: trạng thái Yjs trên server, rồi tới code trên server,
  * rồi bài cũ trong localStorage (`legacyCode`, chỉ có khi chính học sinh mở), cuối cùng là code mẫu.
  */
-function loadRoomDoc(
+export function loadRoomDoc(
   ydoc: Y.Doc,
   draft: ClassroomProblemDraft | null,
   starterCode: string,
@@ -52,8 +67,8 @@ function loadRoomDoc(
     }
   }
   if (draft) {
-    // Bản nháp chỉ có code (trạng thái quá lớn): seed tất định để mọi người cùng nạp bản này hợp nhất không nhân đôi.
-    applyDeterministicSeed(ydoc, draft.code, DRAFT_LOAD_ORIGIN);
+    // Bản nháp chỉ có code (trạng thái quá lớn hoặc hỏng): seed tất định theo phiên bản bản nháp.
+    applyDeterministicSeed(ydoc, draft.code, DRAFT_LOAD_ORIGIN, draftSeedClientId(draft));
     return;
   }
   applyDeterministicSeed(ydoc, starterCode, 'seed-init');
@@ -153,8 +168,9 @@ export function useProblemLiveDoc({
   const problemOwnerIdRef = useRef(problemOwnerId ?? '');
   const classroomOwnerIdRef = useRef(classroomOwnerId ?? '');
   const initialDraftRef = useRef(initialDraft);
-  // Giữ bài cũ đã lấy khỏi localStorage để lần khởi tạo lại (StrictMode, hoặc vào lại khi lần lưu đầu thất bại) không mất nó.
-  const migratedLegacyRef = useRef<{ key: string; code: string } | null>(null);
+  // Đọc qua ref để đổi code mẫu (vd. tải lại đề) không dựng lại Y.Doc từ bản nháp cũ rồi lưu đè bài đang làm.
+  const starterCodeRef = useRef(starterCode);
+  const slugRef = useRef(slug);
 
   useEffect(() => {
     isTeacherRef.current = isTeacher;
@@ -164,10 +180,12 @@ export function useProblemLiveDoc({
     problemOwnerIdRef.current = problemOwnerId ?? '';
     classroomOwnerIdRef.current = classroomOwnerId ?? '';
     initialDraftRef.current = initialDraft;
+    starterCodeRef.current = starterCode;
+    slugRef.current = slug;
     if (isTeacher && currentUser) {
       teacherIdsRef.current.add(currentUser.id);
     }
-  }, [canEdit, classroomOwnerId, currentUser, initialDraft, isTeacher, problemOwnerId, roomStudentId]);
+  }, [canEdit, classroomOwnerId, currentUser, initialDraft, isTeacher, problemOwnerId, roomStudentId, slug, starterCode]);
 
   /** Kênh công khai nên chỉ nhận cập nhật từ học sinh chủ phòng hoặc giáo viên đã biết. */
   const isAllowedSender = useCallback((senderId: string): boolean => {
@@ -212,16 +230,11 @@ export function useProblemLiveDoc({
     const draft = initialDraftRef.current ?? null;
     let legacyCode: string | null = null;
     if (!draft && currentUserRef.current?.id === roomStudentId) {
-      // Di trú một lần bài làm cũ trong localStorage của chính học sinh sang bản nháp server.
-      const legacyKey = `problem-draft:${slug}`;
-      const migrated = migratedLegacyRef.current;
-      legacyCode = window.localStorage.getItem(legacyKey) ?? (migrated?.key === legacyKey ? migrated.code : null);
-      if (legacyCode !== null) {
-        migratedLegacyRef.current = { key: legacyKey, code: legacyCode };
-        window.localStorage.removeItem(legacyKey);
-      }
+      // Di trú bài làm cũ trong localStorage của chính học sinh sang bản nháp server. Giữ nguyên key vì trang làm
+      // bài ngoài lớp cũng dùng nó; chỉ chạy khi chưa có bản nháp server nên sau lần lưu đầu không lặp lại.
+      legacyCode = window.localStorage.getItem(`problem-draft:${slugRef.current}`);
     }
-    loadRoomDoc(ydoc, draft, starterCode, legacyCode);
+    loadRoomDoc(ydoc, draft, starterCodeRef.current, legacyCode);
 
     ydocRef.current = ydoc;
 
@@ -236,7 +249,7 @@ export function useProblemLiveDoc({
       ydoc.destroy();
       if (ydocRef.current === ydoc) ydocRef.current = null;
     };
-  }, [active, draftLoaded, problemId, roomStudentId, scheduleSave, slug, starterCode, tabId]);
+  }, [active, draftLoaded, problemId, roomStudentId, scheduleSave, tabId]);
 
   // Kết nối kênh Supabase Realtime Broadcast + Presence cho phòng của học sinh, chỉ sau khi Y.Doc đã khởi tạo
   // để cập nhật/yêu cầu đồng bộ của người khác không bị bỏ qua hay áp lên doc rỗng.
@@ -478,6 +491,8 @@ export function useProblemLiveDoc({
     canEdit,
     ready,
     saveError: draftSync.saveError,
+    loadError: draftSync.loadError,
+    retryLoad: draftSync.retryLoad,
     onlinePeers,
     remotePeers,
     peerCss,

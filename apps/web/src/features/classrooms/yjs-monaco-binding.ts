@@ -79,10 +79,10 @@ export function base64ToUint8(base64: string): Uint8Array {
 }
 
 /** Khởi tạo code mẫu với clientID cố định (= 0) để các tab không bị nhân đôi code khi hợp nhất. */
-export function applyDeterministicSeed(ydoc: Y.Doc, initialCode: string, origin = 'seed-init'): void {
+export function applyDeterministicSeed(ydoc: Y.Doc, initialCode: string, origin = 'seed-init', clientId = 0): void {
   if (!initialCode) return;
   const seedDoc = new Y.Doc();
-  seedDoc.clientID = 0;
+  seedDoc.clientID = clientId;
   seedDoc.getText('code').insert(0, initialCode);
   const update = Y.encodeStateAsUpdate(seedDoc);
   seedDoc.destroy();

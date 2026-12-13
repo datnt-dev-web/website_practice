@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { ClassroomProblemDraft } from '@starter/shared';
 import { apiRequest } from '../../services/api';
-import { uint8ToBase64 } from '../classrooms/yjs-monaco-binding';
+import { applyDeterministicSeed, replaceYText, uint8ToBase64 } from '../classrooms/yjs-monaco-binding';
 import { DRAFT_AUTOSAVE_DELAY_MS } from './live-room';
-import { OWN_STUDENT_ROOM, useProblemLiveDoc } from './use-problem-live-doc';
+import { loadRoomDoc, OWN_STUDENT_ROOM, useProblemLiveDoc } from './use-problem-live-doc';
 
 type Handler = (event: { payload?: unknown }) => void;
 
@@ -59,17 +59,17 @@ function setup() {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   return renderHook(
-    () =>
+    ({ starterCode }: { starterCode: string }) =>
       useProblemLiveDoc({
         classroomId: 'c1',
         problemId: 'p1',
         slug: 'sum',
-        starterCode: STARTER,
+        starterCode,
         problemOwnerId: 't1',
         studentId: OWN_STUDENT_ROOM,
         enabled: true,
       }),
-    { wrapper },
+    { wrapper, initialProps: { starterCode: STARTER } },
   );
 }
 
@@ -138,14 +138,15 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     expect(result.current.codeText).toBe('x = 1');
   });
 
-  it('chưa có bản nháp: di trú bài trong localStorage của chính học sinh, xóa key và tự lưu lên server', async () => {
+  it('chưa có bản nháp: di trú bài trong localStorage của chính học sinh, giữ key và tự lưu lên server', async () => {
     window.localStorage.setItem('problem-draft:sum', 'print("legacy")');
     const { result } = setup();
     await advance(0);
     resolveDraft(null);
     await advance(0);
     expect(result.current.codeText).toBe('print("legacy")');
-    expect(window.localStorage.getItem('problem-draft:sum')).toBeNull();
+    // Trang làm bài ngoài lớp dùng chung key nên không được xóa.
+    expect(window.localStorage.getItem('problem-draft:sum')).toBe('print("legacy")');
 
     await advance(DRAFT_AUTOSAVE_DELAY_MS);
     expect(putCalls()).toHaveLength(1);
@@ -159,6 +160,26 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     await advance(DRAFT_AUTOSAVE_DELAY_MS * 2);
     expect(result.current.codeText).toBe(STARTER);
     expect(putCalls()).toHaveLength(0);
+  });
+
+  it('đổi code mẫu khi phòng đang mở thì không dựng lại doc và không đổi nội dung', async () => {
+    const { result, rerender } = setup();
+    await advance(0);
+    resolveDraft(makeDraft({ code: 'x = 1' }));
+    await advance(0);
+    act(() => result.current.setCode('x = 2'));
+    const getCalls = () => apiRequestMock.mock.calls.filter(([path, init]) => path === DRAFT_PATH && !init).length;
+    const getsBefore = getCalls();
+
+    rerender({ starterCode: 'def other():\n    pass\n' });
+    await advance(0);
+    expect(result.current.codeText).toBe('x = 2');
+    expect(result.current.getCode()).toBe('x = 2');
+    expect(getCalls()).toBe(getsBefore);
+
+    await advance(DRAFT_AUTOSAVE_DELAY_MS);
+    const bodies = putCalls().map(([, init]) => JSON.parse(String(init?.body)).code);
+    expect(bodies).toEqual(['x = 2']);
   });
 
   it('sửa cục bộ thì tự lưu; cập nhật từ xa không kích hoạt lưu', async () => {
@@ -182,5 +203,53 @@ describe('useProblemLiveDoc với bản nháp server', () => {
     await advance(DRAFT_AUTOSAVE_DELAY_MS);
     expect(putCalls()).toHaveLength(1);
     expect(JSON.parse(String(putCalls()[0]![1]?.body)).code).toBe('print(2)');
+  });
+});
+
+describe('loadRoomDoc với bản nháp chỉ có code', () => {
+  /** Trao đổi trạng thái hai chiều như requestSync giữa hai người trong phòng. */
+  function syncBoth(a: Y.Doc, b: Y.Doc) {
+    const aToB = Y.encodeStateAsUpdate(a, Y.encodeStateVector(b));
+    const bToA = Y.encodeStateAsUpdate(b, Y.encodeStateVector(a));
+    Y.applyUpdate(b, aToB, 'remote-sync');
+    Y.applyUpdate(a, bToA, 'remote-sync');
+  }
+
+  it('cùng một phiên bản bản nháp thì hai người dựng doc giống hệt, hợp nhất không nhân đôi', () => {
+    const draft = makeDraft({ code: 'print(2)\n', updatedAt: '2026-12-13T01:00:00.000Z' });
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    loadRoomDoc(a, draft, STARTER, null);
+    loadRoomDoc(b, draft, STARTER, null);
+    syncBoth(a, b);
+    expect(a.getText('code').toString()).toBe('print(2)\n');
+    expect(b.getText('code').toString()).toBe('print(2)\n');
+  });
+
+  it('khác phiên bản thì hợp nhất ra cả hai đoạn code nguyên vẹn, không trộn lẫn', () => {
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    loadRoomDoc(a, makeDraft({ code: 'print(1)\n', updatedAt: '2026-12-13T01:00:00.000Z' }), STARTER, null);
+    loadRoomDoc(b, makeDraft({ code: 'print(2)\n', updatedAt: '2026-12-13T02:00:00.000Z' }), STARTER, null);
+    syncBoth(a, b);
+    const merged = a.getText('code').toString();
+    expect(b.getText('code').toString()).toBe(merged);
+    expect([...merged].sort().join('')).toBe([...'print(1)\nprint(2)\n'].sort().join(''));
+    expect(merged).toContain('print(1)\n');
+    expect(merged).toContain('print(2)\n');
+  });
+
+  it('không đụng ID với doc đang mở có lịch sử từ seed code mẫu (clientID 0)', () => {
+    const online = new Y.Doc();
+    applyDeterministicSeed(online, STARTER);
+    replaceYText(online, 'print(1)\n');
+    const loaded = new Y.Doc();
+    loadRoomDoc(loaded, makeDraft({ code: 'print(2)\n' }), STARTER, null);
+    syncBoth(online, loaded);
+    const merged = online.getText('code').toString();
+    expect(loaded.getText('code').toString()).toBe(merged);
+    expect(merged).toContain('print(1)\n');
+    expect(merged).toContain('print(2)\n');
+    expect(merged).toHaveLength('print(1)\nprint(2)\n'.length);
   });
 });

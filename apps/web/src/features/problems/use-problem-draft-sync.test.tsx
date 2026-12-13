@@ -123,6 +123,25 @@ describe('useProblemDraftSync', () => {
     expect(result.current.initialDraft).toBeNull();
   });
 
+  it('báo loadError khi không tải được bản nháp và retryLoad tải lại được', async () => {
+    let failGet = true;
+    apiRequestMock.mockImplementation(async (_path, init) => {
+      if (init?.method === 'PUT') return { success: true, data: {} };
+      if (failGet) throw new Error('500');
+      return { success: true, data: null };
+    });
+    const { result } = setup();
+    await advance(0);
+    expect(result.current.loadError).toBe('Không tải được bản nháp. Bấm Thử lại.');
+    expect(result.current.initialDraft).toBeUndefined();
+
+    failGet = false;
+    act(() => result.current.retryLoad());
+    await advance(0);
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.initialDraft).toBeNull();
+  });
+
   it('khi đổi phòng thì lưu ngay bản đang chờ vào phòng cũ, không lưu nhầm phòng mới', async () => {
     const { result, rerender } = setup();
     act(() => result.current.scheduleSave('old', 's-old'));
