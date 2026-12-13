@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Mỗi học sinh code trong phòng Yjs riêng (không bị trộn code), giáo viên xem và sửa cùng từng em theo thời gian thực, giáo viên có phòng "trình chiếu" riêng cho cả lớp, và bản nháp của học sinh được tự lưu lên server.
+**Goal:** Gia sư 1 kèm 1: giáo viên và học sinh cùng code trên **một** bản theo thời gian thực (giống Google Docs) trong phòng của học sinh, giáo viên luôn thấy code em đang gõ, và bản nháp được tự lưu lên server.
 
-**Architecture:** Thay phòng chung `classroom-problem-live:{lớp}:{bài}` bằng hai loại phòng: phòng học sinh `…:{lớp}:{bài}:student:{userId}` (học sinh + giáo viên được ghi) và phòng trình chiếu `…:{lớp}:{bài}:present` (chỉ giáo viên ghi, học sinh chỉ xem). Bản nháp (code + trạng thái Yjs base64) lưu vào bảng mới `classroom_problem_drafts`, qua API trong module `classrooms`. Trang tổng hợp đọc bản nháp của mọi em theo chu kỳ, bấm vào một em để vào phòng live của em đó.
+**Architecture:** Thay phòng chung `classroom-problem-live:{lớp}:{bài}` (chỉ GV phát) bằng phòng của học sinh `…:{lớp}:{bài}:student:{userId}` mà **cả học sinh lẫn giáo viên đều ghi**. Học sinh luôn vào phòng của mình; giáo viên vào phòng của học sinh trong lớp (1 kèm 1 nên mặc định em đầu tiên; lớp nhiều em thì có ô chọn). Bản nháp (code + trạng thái Yjs base64) lưu vào bảng `classroom_problem_drafts` qua API module `classrooms`. **Không** có phòng trình chiếu, ngăn theo dõi nhiều em hay polling.
 
 **Tech Stack:** Express 5, Sequelize 6, PostgreSQL, Zod (`packages/shared`), Next.js App Router, Ant Design, TanStack Query, Yjs, Supabase Realtime Broadcast + Presence.
 
-**Spec:** Lựa chọn của người dùng ngày 2026-12-13 (trong hội thoại): (1) mỗi HS phòng riêng + GV trình chiếu; (2) GV xem **và sửa** cùng em; (3) tự lưu bản nháp lên server; (4) **chưa** khóa kênh private.
+**Spec:** Lựa chọn của người dùng ngày 2026-12-13 (trong hội thoại): (1) mỗi HS phòng riêng + GV trình chiếu; (2) GV xem **và sửa** cùng em; (3) tự lưu bản nháp lên server; (4) **chưa** khóa kênh private; (5) sau đó người dùng nói "đây là web gia sư 1 vs 1 nên k cần phức tạp" → bỏ phòng trình chiếu và giao diện theo dõi nhiều em.
 
 ## Global Constraints
 
@@ -16,16 +16,17 @@
 - Kênh realtime vẫn công khai (quyết định của người dùng); kiểm tra người gửi ở client như hiện nay. Quyền đọc/ghi bản nháp **qua API** phải kiểm ở backend.
 - Contract dùng chung (Zod + type) đặt ở `packages/shared/src/schemas/classroom.ts`; web không import gì từ `apps/api`.
 - Giới hạn: `PROBLEM_DRAFT_MAX_CODE_LENGTH = 100_000` ký tự, `PROBLEM_DRAFT_MAX_STATE_LENGTH = 400_000` ký tự (base64), định nghĩa một lần trong shared.
-- Tự lưu: debounce `DRAFT_AUTOSAVE_DELAY_MS = 1500`; trang tổng hợp làm mới bản nháp mỗi `DRAFT_OVERVIEW_REFRESH_MS = 5000`; "đang làm" nếu `updatedAt` trong `DRAFT_ACTIVE_WINDOW_MS = 30000`. Hằng số web đặt trong `apps/web/src/features/problems/live-room.ts`.
+- Tự lưu: debounce `DRAFT_AUTOSAVE_DELAY_MS = 1500`, hằng số đặt trong `apps/web/src/features/problems/live-room.ts`.
 - Migration mới, có `down`; UUID FK `ON DELETE CASCADE`, khóa chính ghép, index, timestamps, `ENABLE ROW LEVEL SECURITY` như các migration khác.
 - Chú thích và tài liệu mới viết tiếng Việt. Trang làm bài ngoài lớp (không có `classroomId`) giữ nguyên hành vi localStorage.
-- Bỏ tính năng "bật quyền cùng sửa" (co-editor switch) vì giáo viên giờ sửa trực tiếp trong phòng của em.
+- Bỏ tính năng "bật quyền cùng sửa" (co-editor switch): trong phòng của học sinh, cả hai luôn cùng sửa.
+- Không làm phòng trình chiếu, ngăn theo dõi nhiều em, polling bản nháp (1 kèm 1).
 
 ## Review Focus
 
 1. Học sinh đã có bài làm dở trong localStorage (`problem-draft:{slug}`) từ phiên bản cũ, chưa có bản nháp server → lần đầu mở phải nạp lại bài đó, không mất bài. (Task 4)
 2. Giáo viên sửa code của một em đang **offline** → được lưu; em mở lại thấy bản đã sửa. (Task 2, Task 4)
-3. Học sinh mở cùng bài ở hai tab/máy → hai tab hội tụ cùng nội dung, không nhân đôi code. (Task 3)
+3. Học sinh mở cùng bài ở hai tab/máy, hoặc GV và HS cùng gõ một lúc → hội tụ cùng nội dung, không nhân đôi code. (Task 3; Task 5 kiểm tay)
 4. Học sinh bị loại khỏi lớp hoặc học sinh khác cố đọc/ghi bản nháp của bạn → 404. (Task 2)
 5. Code vượt giới hạn → API trả 400, editor vẫn gõ được và hiện cảnh báo "Không lưu được bản nháp" thay vì treo. (Task 2, Task 4)
 
@@ -90,26 +91,26 @@ Quy tắc quyền (đều trả 404 `Classroom not found`/`Problem not found` nh
 - [ ] **Step 4: Chạy** lại test → PASS; `npm run lint && npm run typecheck` → PASS.
 - [ ] **Step 5: Commit** `feat(classrooms): add problem draft API with ownership checks`
 
-### Task 3: Hook phòng live theo loại phòng
+### Task 3: Hook phòng live của học sinh
 
 **Files:**
 - Create: `apps/web/src/features/problems/live-room.ts`
 - Create: `apps/web/src/features/problems/live-room.test.ts`
 - Modify: `apps/web/src/features/problems/use-problem-live-doc.ts`
+- Modify: `apps/web/src/features/problems/problem-workspace.tsx` (chỉ gỡ UI co-editor và truyền `studentId`)
 
 **Interfaces:**
 - Produces (`live-room.ts`):
-  - `type LiveRoom = { kind: 'student'; studentId: string } | { kind: 'presentation' }`
-  - `liveRoomChannel(classroomId: string, problemId: string, room: LiveRoom): string` → `classroom-problem-live:{c}:{p}:student:{id}` hoặc `classroom-problem-live:{c}:{p}:present`
-  - `canWriteLiveRoom(room: LiveRoom, userId: string, teacherIds: ReadonlySet<string>): boolean` — student room: `userId === studentId || teacherIds.has(userId)`; presentation: `teacherIds.has(userId)`
-  - Hằng số `DRAFT_AUTOSAVE_DELAY_MS`, `DRAFT_OVERVIEW_REFRESH_MS`, `DRAFT_ACTIVE_WINDOW_MS` (giá trị ở Global Constraints).
-- Produces (hook): `useProblemLiveDoc({ classroomId, problemId, slug, starterCode, problemOwnerId, room, enabled })` trả về như cũ **bỏ** `coEditorIds`/`toggleCoEditor`, **thêm** `canEdit: boolean`, `teacherOnline: boolean` (có peer `isTeacher` khác mình), `saveError: string | null`.
+  - `liveRoomChannel(classroomId: string, problemId: string, studentId: string): string` → `classroom-problem-live:{c}:{p}:student:{studentId}`
+  - `canWriteLiveRoom(studentId: string, senderId: string, teacherIds: ReadonlySet<string>): boolean` → `senderId === studentId || teacherIds.has(senderId)`
+  - Hằng số `DRAFT_AUTOSAVE_DELAY_MS = 1500`.
+- Produces (hook): `useProblemLiveDoc({ classroomId, problemId, slug, starterCode, problemOwnerId, studentId, enabled })` — `studentId: string | undefined` (undefined → không kết nối); trả về như cũ **bỏ** `coEditorIds`/`toggleCoEditor`, **thêm** `canEdit: boolean`, `saveError: string | null` (Task 4 điền; Task 3 luôn `null`).
 
-- [ ] **Step 1: Viết test thất bại** cho `live-room.ts`: tên kênh đúng hai dạng trên; `canWriteLiveRoom` — học sinh A ghi phòng A: true; học sinh B ghi phòng A: false; giáo viên ghi phòng A: true; học sinh ghi phòng trình chiếu: false; giáo viên ghi phòng trình chiếu: true.
+- [ ] **Step 1: Viết test thất bại** cho `live-room.ts`: tên kênh đúng dạng trên; `canWriteLiveRoom` — chính học sinh: true; học sinh khác: false; giáo viên (trong teacherIds): true.
 - [ ] **Step 2: Chạy** `npx vitest run apps/web/src/features/problems/live-room.test.ts` → FAIL.
-- [ ] **Step 3: Viết `live-room.ts`; sửa hook dùng `liveRoomChannel` và `canWriteLiveRoom` thay `isAllowedSender`/co-editor.** Người được ghi mới broadcast và trả lời `yjs-sync-req`; giữ cơ chế `tabId` để hai tab cùng người hội tụ. Phòng trình chiếu giữ lưu `localStorage` như logic giáo viên hiện nay; phòng học sinh bỏ localStorage (Task 4 thay bằng server).
-- [ ] **Step 4: Chạy** test → PASS; `cd apps/web && npx tsc --noEmit` sẽ báo lỗi ở nơi dùng `coEditorIds` → để Task 5 sửa, hoặc tạm thời gỡ phần switch trong `problem-workspace.tsx` để typecheck PASS.
-- [ ] **Step 5: Commit** `refactor(problems): split live IDE into per-student and presentation rooms`
+- [ ] **Step 3: Viết `live-room.ts`; sửa hook:** kênh theo `liveRoomChannel`; mọi người `canWriteLiveRoom` (học sinh chủ phòng + giáo viên) đều broadcast `yjs-update` và trả lời `yjs-sync-req`; chỉ nhận update từ người `canWriteLiveRoom`; bỏ toàn bộ logic co-editor và sự kiện `co-editors`; giữ `tabId`. Phòng học sinh không đọc/ghi localStorage (Task 4 thay bằng server); tạm seed `applyDeterministicSeed(starterCode)` rồi `requestSync`. Trong `ProblemWorkspacePanel`: học sinh truyền `studentId` = id của mình; giáo viên tạm truyền `undefined` (Task 5 chọn học sinh). Gỡ Switch co-editor.
+- [ ] **Step 4: Chạy** test → PASS; `cd apps/web && npx tsc --noEmit`, `npm run lint`, `npm run test` → PASS.
+- [ ] **Step 5: Commit** `refactor(problems): move live IDE to per-student collaborative rooms`
 
 ### Task 4: Nạp và tự lưu bản nháp trong phòng học sinh
 
@@ -118,10 +119,10 @@ Quy tắc quyền (đều trả 404 `Classroom not found`/`Problem not found` nh
 - Modify: `apps/web/src/features/problems/use-problem-live-doc.ts`
 
 **Interfaces:**
-- Consumes: API Task 2, `LiveRoom` + hằng số Task 3.
+- Consumes: API Task 2, `studentId` + `DRAFT_AUTOSAVE_DELAY_MS` từ Task 3.
 - Produces: `useProblemDraftSync({ classroomId, problemId, studentId, enabled })` → `{ initialDraft: ClassroomProblemDraft | null | undefined /* undefined = đang tải */, scheduleSave(code: string, yjsState: string): void, saveError: string | null }`.
 
-Thứ tự khởi tạo Y.Doc phòng học sinh: chờ `initialDraft !== undefined` → nếu có `yjsState` thì `Y.applyUpdate`; nếu không có bản nháp nhưng `localStorage['problem-draft:{slug}']` có và người mở là chính học sinh → `replaceYText` với nội dung đó (di trú bài cũ) rồi xóa key; còn lại `applyDeterministicSeed(starterCode)`. Sau đó mới `requestSync` để hợp nhất với người đang online. Mọi cập nhật cục bộ (`YJS_LOCAL_ORIGIN`) của người `canEdit` gọi `scheduleSave(text, base64(encodeStateAsUpdate))`. Lỗi lưu (4xx/5xx) → `saveError` = `'Không lưu được bản nháp, hãy sao chép code để tránh mất bài.'`, không ném lỗi.
+Thứ tự khởi tạo Y.Doc phòng học sinh: chờ `initialDraft !== undefined` → nếu có `yjsState` thì `Y.applyUpdate`; nếu không có bản nháp nhưng `localStorage['problem-draft:{slug}']` có và người mở là chính học sinh → `replaceYText` với nội dung đó (di trú bài cũ) rồi xóa key; còn lại `applyDeterministicSeed(starterCode)`. Sau đó mới `requestSync` để hợp nhất với người đang online. Mọi cập nhật cục bộ (`YJS_LOCAL_ORIGIN`) của người `canEdit` (học sinh hoặc giáo viên) gọi `scheduleSave(text, base64(encodeStateAsUpdate))`. Lỗi lưu (4xx/5xx) → `saveError` = `'Không lưu được bản nháp, hãy sao chép code để tránh mất bài.'`, không ném lỗi.
 
 - [ ] **Step 1: Viết test thất bại** `apps/web/src/features/problems/use-problem-draft-sync.test.tsx` (mock `apiRequest`, fake timers): gọi `scheduleSave` 3 lần trong 1000ms → sau `DRAFT_AUTOSAVE_DELAY_MS` chỉ 1 lần `PUT …/drafts/{studentId}` với code cuối; `apiRequest` reject → `saveError` có chuỗi trên; `enabled: false` → không gọi API.
 - [ ] **Step 2: Chạy** test → FAIL.
@@ -129,29 +130,31 @@ Thứ tự khởi tạo Y.Doc phòng học sinh: chờ `initialDraft !== undefin
 - [ ] **Step 4: Chạy** `npx vitest run apps/web` → PASS.
 - [ ] **Step 5: Commit** `feat(problems): autosave student live drafts to the server`
 
-### Task 5: Giao diện làm bài, trình chiếu và theo dõi học sinh
+### Task 5: Giáo viên vào phòng của học sinh
 
 **Files:**
-- Create: `apps/web/src/features/problems/live-code-editor.tsx` (khung tag người online + Monaco gắn Yjs, nhận kết quả hook)
+- Create: `apps/web/src/features/classrooms/use-classroom-students.ts`
+- Create: `apps/web/src/features/classrooms/use-classroom-students.test.tsx`
 - Modify: `apps/web/src/features/problems/problem-workspace.tsx`
 - Modify: `apps/web/src/features/classrooms/classroom-problem-overview.tsx`
 
 **Interfaces:**
-- Consumes: hook Task 3/4, API list Task 2.
-- Produces: `LiveCodeEditor({ liveDoc, height, readOnly?: boolean, label: string })`; `ProblemWorkspacePanel` thêm prop tùy chọn `studentId?: string` (giáo viên mở phòng của em này; mặc định: học sinh → phòng mình, giáo viên → phòng trình chiếu).
+- Consumes: hook Task 3/4; API có sẵn `GET /classrooms/:id/members` (chỉ chủ lớp; trả `{ userId, email, status }[]`).
+- Produces: `useClassroomStudents(classroomId: string, enabled: boolean)` → `{ students: { userId: string; email: string }[]; isLoading: boolean }` (chỉ `status === 'active'`, giữ thứ tự API). `ProblemWorkspacePanel` thêm prop `studentId?: string` (giáo viên truyền vào).
 
 Hành vi:
-- Học sinh: editor chính = phòng của mình (Chạy thử/Nộp dùng code này). Khi `teacherOnline` ở phòng trình chiếu, hiện thêm khung chỉ đọc "Giáo viên đang trình chiếu" phía dưới.
-- Giáo viên ở trang làm bài/tổng hợp: editor chính ghi nhãn "Trình chiếu cho cả lớp".
-- Trang tổng hợp: thay modal xem code bằng Drawer cho từng em với 2 tab "Đang làm (live)" (`ProblemWorkspacePanel` với `studentId`, sửa được) và "Bài nộp gần nhất" (code chỉ đọc như modal cũ). Nút mỗi em hiện "● đang làm" nếu `updatedAt` trong `DRAFT_ACTIVE_WINDOW_MS`, kèm kết quả nộp như hiện nay. Danh sách bản nháp lấy bằng **một** lời gọi `/problem-drafts?problemIds=` cho các bài của trang, `refetchInterval: DRAFT_OVERVIEW_REFRESH_MS`.
-- Hiện `saveError` bằng `Alert type="warning"` trên editor.
+- Học sinh: editor = phòng của mình (như Task 3).
+- Giáo viên ở trang làm bài (`ProblemWorkspace`) và trang tổng hợp: chọn học sinh bằng `Select` "Học sinh" (mặc định em đầu tiên; lớp chỉ 1 em thì không hiện Select, chỉ hiện tên em). Trang tổng hợp dùng **một** lựa chọn cho cả trang, truyền `studentId` vào mọi panel. Lớp chưa có học sinh → `Empty` "Lớp chưa có học sinh" thay editor.
+- Giáo viên đang ở phòng của học sinh: ẩn nút "Nộp bài" (nộp sẽ ghi bài dưới tên GV), vẫn cho Chạy thử/Gợi ý.
+- Nhãn editor: "Code của {tên em} · Realtime". Hiện `saveError` bằng `Alert type="warning"` trên editor.
+- Trang tổng hợp giữ khu "Bài làm học sinh" (bài nộp gần nhất) như hiện nay.
 
-- [ ] **Step 1: Viết test thất bại** `apps/web/src/features/problems/live-code-editor.test.tsx`: render với `liveDoc` giả `{ connected: true, onlinePeers: [{ username: 'khang', isTeacher: false, … }], saveError: 'Không lưu được…' }` → thấy "● Realtime", "khang", Alert cảnh báo; `readOnly` → Monaco nhận `options.readOnly === true` (mock `CodeEditor`).
+- [ ] **Step 1: Viết test thất bại** `use-classroom-students.test.tsx` (mock `apiRequest`): API trả 3 thành viên `active`, `pending`, `removed` → `students` chỉ có em `active`; `enabled: false` → không gọi API.
 - [ ] **Step 2: Chạy** test → FAIL.
-- [ ] **Step 3: Cài đặt `LiveCodeEditor`, sửa panel và trang tổng hợp như mô tả.**
+- [ ] **Step 3: Cài đặt hook, Select học sinh, prop `studentId`, ẩn Nộp bài, nhãn và Alert như mô tả.**
 - [ ] **Step 4: Chạy** `npm run lint && npm run typecheck && npm run test && npm run build` → PASS.
-- [ ] **Step 5: Kiểm tay** trên local (2 trình duyệt: GV + HS): HS gõ → GV thấy trong Drawer trong ~1s; GV sửa trong Drawer → HS thấy ngay; HS tắt tab, GV sửa, HS mở lại → thấy bản sửa; GV gõ ở editor chính → HS thấy khung "Giáo viên đang trình chiếu"; hai HS khác nhau không thấy code của nhau trong editor.
-- [ ] **Step 6: Commit** `feat(classrooms): per-student live rooms with teacher monitoring and presentation`
+- [ ] **Step 5: Kiểm tay** trên local (2 trình duyệt GV + HS): HS gõ → GV thấy ngay; GV gõ → HS thấy ngay, không nhân đôi; HS tắt tab, GV sửa, HS mở lại → thấy bản sửa; HS mở 2 tab → cùng nội dung.
+- [ ] **Step 6: Commit** `feat(classrooms): teacher joins the student's live room`
 
 ### Task 6: Chạy migration và triển khai
 
