@@ -5,7 +5,7 @@
  * trình soạn thảo có gợi ý code, chức năng chạy thử test mẫu, nộp bài chấm test ẩn và lịch sử nộp.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,11 +25,14 @@ import {
   Tag,
   Tooltip,
   Typography,
+  theme,
 } from 'antd';
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Lightbulb,
   Play,
   Printer,
@@ -48,7 +51,6 @@ import type {
   ProblemSubmissionSummary,
   ProblemSubmitResult,
 } from '@starter/shared';
-import { PageHeader } from '@starter/ui';
 import { CodeEditor } from '../../components/common/code-editor';
 import { MarkdownView } from '../../components/common/markdown-view';
 import { useColorMode } from '../../providers/app-providers';
@@ -63,6 +65,9 @@ const SolutionPreview = dynamic(() => import('../../components/common/solution-p
   loading: () => <Skeleton active paragraph={{ rows: 4 }} />,
 });
 
+/** Chiều cao editor trong khung làm bài (px). */
+const EDITOR_HEIGHT = 440;
+
 function readSavedProblemDraft(slug: string): string | null {
   if (typeof window === 'undefined') return null;
   return window.localStorage.getItem(`problem-draft:${slug}`);
@@ -70,16 +75,19 @@ function readSavedProblemDraft(slug: string): string | null {
 
 /**
  * Phần thân không gian làm bài (đề, editor realtime, chạy thử/nộp/gợi ý) — dùng chung giữa trang làm bài
- * và trang tổng hợp của giáo viên. `compact` ẩn lịch sử nộp của chính người xem để trang gộp đỡ rối.
+ * và trang tổng hợp của giáo viên. `compact` ẩn lịch sử nộp của chính người xem; `extraTab` thêm một tab
+ * cạnh đề bài (vd. bài làm học sinh ở trang tổng hợp).
  */
 export function ProblemWorkspacePanel({
   slug,
   classroomId,
   compact = false,
+  extraTab,
 }: {
   slug: string;
   classroomId?: string | undefined;
   compact?: boolean;
+  extraTab?: { label: string; content: ReactNode } | undefined;
 }) {
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
   const queryClient = useQueryClient();
@@ -87,13 +95,15 @@ export function ProblemWorkspacePanel({
   const { mode } = useColorMode();
   const { celebrate, react } = useMascotActions();
   const screens = Grid.useBreakpoint();
+  const { token } = theme.useToken();
+  const isMobile = screens.md === false;
   const [draftCode, setDraftCode] = useState<string | null>(() => readSavedProblemDraft(slug));
   const [customInput, setCustomInput] = useState('');
   const [tab, setTab] = useState('statement');
   const [debugOutput, setDebugOutput] = useState<ProblemFreeformRunResult | null>(null);
   const [submitFeedback, setSubmitFeedback] = useState<ProblemRunResult | null>(null);
   const [hintResult, setHintResult] = useState<ProblemHintResult | null>(null);
-  const showCodeEditor = screens.md !== false || tab === 'code';
+  const showCodeEditor = !isMobile || tab === 'code';
 
   const problem = useQuery({
     queryKey: ['problem', slug],
@@ -241,8 +251,19 @@ export function ProblemWorkspacePanel({
     message.success('Đã chèn dòng print kiểm tra ở cuối code — bấm Chạy thử để xem kết quả!');
   }
 
+  const sampleTests = item?.tests ?? [];
+  const statementTabs = [
+    { key: 'statement', label: 'Đề bài' },
+    { key: 'samples', label: `Test mẫu${sampleTests.length ? ` · ${sampleTests.length}` : ''}` },
+    ...(!compact && submissionItems.length > 0 ? [{ key: 'history', label: `Bài nộp · ${submissionItems.length}` }] : []),
+    ...(extraTab ? [{ key: 'extra', label: extraTab.label }] : []),
+    // Màn hình hẹp chỉ hiện một cột: đưa editor thành một tab để chuyển qua lại với đề.
+    ...(isMobile ? [{ key: 'code', label: 'Code' }] : []),
+  ];
+  const activeTab = statementTabs.some((t) => t.key === tab) ? tab : 'statement';
+
   return (
-    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       {problem.error && (
         <Alert
           type="error"
@@ -257,104 +278,150 @@ export function ProblemWorkspacePanel({
       {item && (
         <>
           <div className={styles.columns}>
-            <Card className={styles.statement ?? ''}>
-              <div className={styles.mobileTabs}>
-                <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'statement', label: 'Đề bài' }, { key: 'code', label: 'Code' }]} />
-              </div>
-              <div className={tab === 'code' ? styles.mobileHidden : ''}>
-                <MarkdownView source={item.contentMd} />
-                <Typography.Title level={5} style={{ marginTop: 24 }}>Test mẫu</Typography.Title>
-                {item.tests.length === 0 ? (
-                  <Empty description="Chưa có ví dụ công khai" />
-                ) : (
-                  item.tests.map((test, index) => (
-                    <Descriptions
-                      key={index}
-                      size="small"
-                      bordered
-                      column={1}
-                      style={{ marginTop: 12 }}
-                      items={[
-                        { key: 'input', label: `Input ${index + 1}`, children: <pre className={styles.sample}>{test.input || '(trống)'}</pre> },
-                        { key: 'output', label: 'Expected', children: <pre className={styles.sample}>{test.expected}</pre> },
-                      ]}
-                    />
-                  ))
-                )}
-              </div>
+            <Card size="small" className={styles.statement ?? ''} styles={{ body: { paddingTop: 0 } }}>
+              <Tabs size="small" activeKey={activeTab} onChange={setTab} items={statementTabs} />
+              {activeTab === 'statement' && (
+                <div className={styles.statementBody}>
+                  <MarkdownView source={item.contentMd} />
+                </div>
+              )}
+              {activeTab === 'samples' && (
+                <div className={styles.statementBody}>
+                  {sampleTests.length === 0 ? (
+                    <Empty description="Chưa có ví dụ công khai" />
+                  ) : (
+                    sampleTests.map((test, index) => (
+                      <div key={index} className={styles.sampleRow}>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{`Input ${index + 1}`}</Typography.Text>
+                          <pre className={styles.sampleBox}>{test.input || '(trống)'}</pre>
+                        </div>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>Output</Typography.Text>
+                          <pre className={styles.sampleBox}>{test.expected}</pre>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+              {activeTab === 'history' && (
+                <Table<ProblemSubmissionSummary>
+                  size="small"
+                  rowKey="id"
+                  pagination={false}
+                  dataSource={submissionItems}
+                  columns={[
+                    {
+                      title: 'Trạng thái',
+                      dataIndex: 'status',
+                      render: (status: ProblemSubmissionSummary['status']) => (
+                        <Tag color={status === 'passed' ? 'success' : status === 'partial' ? 'warning' : 'error'}>
+                          {status === 'passed' ? 'Đạt hết' : status === 'partial' ? 'Đạt một phần' : status === 'error' ? 'Lỗi' : 'Chưa đạt'}
+                        </Tag>
+                      ),
+                    },
+                    { title: 'Test', render: (_v, row) => `${row.passedCount}/${row.totalCount}` },
+                    { title: 'Điểm', render: (_v, row) => `${row.score}/${row.maxScore}` },
+                    {
+                      title: 'Thời gian nộp',
+                      dataIndex: 'createdAt',
+                      render: (value: string) => new Date(value).toLocaleString('vi-VN'),
+                    },
+                  ]}
+                />
+              )}
+              {activeTab === 'extra' && extraTab?.content}
             </Card>
 
             <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
               {liveDoc.peerCss && <style>{liveDoc.peerCss}</style>}
               <Card
-                className={`${styles.code} ${tab === 'statement' ? styles.mobileHidden : ''}`}
-                title="main.py · Python 3"
+                size="small"
+                className={`${styles.code} ${activeTab !== 'code' ? styles.mobileHidden : ''}`}
+                title={
+                  <Space size={8} wrap style={{ fontSize: 12, fontWeight: 400 }}>
+                    <Typography.Text strong style={{ fontSize: 13 }}>main.py</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>Python 3</Typography.Text>
+                    {classroomId && (
+                      <Typography.Text style={{ fontSize: 12, color: liveDoc.connected ? token.colorSuccess : token.colorTextSecondary }}>
+                        <span className={styles.liveDot} style={{ background: liveDoc.connected ? token.colorSuccess : token.colorTextQuaternary }} />
+                        {liveDoc.connected ? 'Realtime' : 'Đang kết nối...'}
+                      </Typography.Text>
+                    )}
+                    {classroomId && liveDoc.onlinePeers.length > 0 && (
+                      <Tooltip title={`${liveDoc.onlinePeers.length} người đang mở`}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          <Users size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
+                          {liveDoc.onlinePeers.map((peer, index) => (
+                            <span key={peer.tabId ?? peer.userId}>
+                              {index > 0 ? ', ' : ''}
+                              <span className={styles.liveDot} style={{ background: peer.color }} />
+                              {`${peer.username}${peer.isTeacher ? ' (GV)' : ''}`}
+                            </span>
+                          ))}
+                        </Typography.Text>
+                      </Tooltip>
+                    )}
+                  </Space>
+                }
                 extra={
-                  <Space size={8} wrap>
-                    <Button size="small" icon={<RotateCcw size={13} />} onClick={resetToStarter}>
-                      Khôi phục mẫu
+                  <Space size={4}>
+                    <Tooltip title="Khôi phục mẫu">
+                      <Button size="small" type="text" icon={<RotateCcw size={14} />} aria-label="Khôi phục mẫu" onClick={resetToStarter} />
+                    </Tooltip>
+                    <Tooltip title="Sao chép code">
+                      <Button
+                        size="small"
+                        type="text"
+                        icon={<Copy size={14} />}
+                        aria-label="Sao chép code"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(getCurrentCode());
+                          celebrate('Đã sao chép code! Tiếp tục viết thuật toán thôi!');
+                        }}
+                      />
+                    </Tooltip>
+                    <Button
+                      size="small"
+                      icon={<Play size={13} />}
+                      loading={runMutation.isPending}
+                      disabled={!code.trim() || submitMutation.isPending || liveDocNotReady}
+                      onClick={() => runMutation.mutate({ code: getCurrentCode(), customInput })}
+                    >
+                      Chạy thử
                     </Button>
                     <Button
                       size="small"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(getCurrentCode());
-                        celebrate('Đã sao chép code! Tiếp tục viết thuật toán thôi!');
-                      }}
+                      type="primary"
+                      icon={<Send size={13} />}
+                      loading={submitMutation.isPending}
+                      disabled={!code.trim() || runMutation.isPending || liveDocNotReady}
+                      onClick={() => submitMutation.mutate(getCurrentCode())}
                     >
-                      Sao chép code
+                      Nộp bài
                     </Button>
                   </Space>
                 }
+                styles={{ body: { padding: 0 } }}
               >
-                {classroomId && (
-                  <Space wrap align="center" style={{ marginBottom: 10 }}>
-                    <Tag color={liveDoc.connected ? 'green' : 'default'}>
-                      {liveDoc.connected ? '● Realtime' : 'Đang kết nối...'}
-                    </Tag>
-                    <Tag icon={<Users size={12} />}>{liveDoc.onlinePeers.length} đang mở</Tag>
-                    {liveDoc.onlinePeers.map((peer) => (
-                      <Tag
-                        key={peer.tabId ?? peer.userId}
-                        style={{ borderColor: peer.color, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                      >
-                        <span
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: '50%',
-                            backgroundColor: peer.color,
-                            display: 'inline-block',
-                          }}
-                        />
-                        <span>
-                          {peer.username}
-                          {peer.isTeacher ? ' (GV)' : ''}
-                          {peer.cursor ? ` · D${peer.cursor.lineNumber}` : ''}
-                        </span>
-                      </Tag>
-                    ))}
-                  </Space>
-                )}
-
                 {classroomId && liveDoc.loadError && (
                   <Alert
                     type="error"
                     showIcon
+                    banner
                     title={liveDoc.loadError}
                     action={<Button size="small" onClick={liveDoc.retryLoad}>Thử lại</Button>}
-                    style={{ marginBottom: 12 }}
                   />
                 )}
-                {classroomId && liveDoc.saveError && (
-                  <Alert type="warning" showIcon title={liveDoc.saveError} style={{ marginBottom: 12 }} />
-                )}
+                {classroomId && liveDoc.saveError && <Alert type="warning" showIcon banner title={liveDoc.saveError} />}
                 {showCodeEditor ? (
                   classroomId ? (
                     <CodeEditor
                       key={`live-${classroomId}-${item.id}`}
                       language="python"
                       theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                      height={420}
+                      height={EDITOR_HEIGHT}
                       defaultValue={liveDoc.codeText}
                       // Chỉ cho gõ khi được sửa và Y.Doc đã nạp xong bản nháp, tránh mất chữ gõ sớm.
                       options={{ readOnly: !(liveDoc.canEdit && liveDoc.ready) }}
@@ -365,53 +432,39 @@ export function ProblemWorkspacePanel({
                       key={`personal-${slug}`}
                       language="python"
                       theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                      height={420}
+                      height={EDITOR_HEIGHT}
                       value={code}
                       onChange={(value) => updateCodeDraft(value ?? '')}
                     />
                   )
                 ) : (
-                  <Skeleton active paragraph={{ rows: 8 }} />
+                  <Skeleton active paragraph={{ rows: 8 }} style={{ padding: 12 }} />
                 )}
-                <Input.TextArea
-                  style={{ marginTop: 12 }}
-                  rows={2}
-                  value={customInput}
-                  onChange={(event) => setCustomInput(event.target.value)}
-                  placeholder="Dữ liệu đầu vào stdin khi chạy thử (tùy chọn, dùng cho input())"
-                />
-                <Space style={{ marginTop: 14 }} wrap>
-                  <Button
-                    icon={<Play size={15} />}
-                    loading={runMutation.isPending}
-                    disabled={!code.trim() || submitMutation.isPending || liveDocNotReady}
-                    onClick={() => runMutation.mutate({ code: getCurrentCode(), customInput })}
-                  >
-                    Chạy thử (Run &amp; Debug)
-                  </Button>
-                  <Button
-                    type="primary"
-                    icon={<Send size={15} />}
-                    loading={submitMutation.isPending}
-                    disabled={!code.trim() || runMutation.isPending || liveDocNotReady}
-                    onClick={() => submitMutation.mutate(getCurrentCode())}
-                  >
-                    Nộp bài (Chấm test)
-                  </Button>
-                  <Button
-                    icon={<Lightbulb size={15} />}
-                    loading={hintMutation.isPending}
-                    onClick={() => hintMutation.mutate()}
-                  >
-                    Gợi ý sửa lỗi
-                  </Button>
-                  {item.tests.some((t) => t.visibility === 'sample') ? (
-                    <Button icon={<Terminal size={15} />} onClick={insertQuickDebugCall}>
-                      {item.judgeMode === 'stdin' ? 'Nạp input mẫu' : 'Chèn print kiểm tra'}
+                <div className={styles.codeFooter}>
+                  <Input.TextArea
+                    autoSize={{ minRows: 1, maxRows: 4 }}
+                    value={customInput}
+                    onChange={(event) => setCustomInput(event.target.value)}
+                    placeholder="stdin khi chạy thử (tùy chọn, dùng cho input())"
+                  />
+                  <Space size={4} wrap>
+                    <Button
+                      size="small"
+                      icon={<Lightbulb size={13} />}
+                      loading={hintMutation.isPending}
+                      onClick={() => hintMutation.mutate()}
+                    >
+                      Gợi ý sửa lỗi
                     </Button>
-                  ) : null}
-                </Space>
+                    {item.tests.some((t) => t.visibility === 'sample') ? (
+                      <Button size="small" icon={<Terminal size={13} />} onClick={insertQuickDebugCall}>
+                        {item.judgeMode === 'stdin' ? 'Nạp input mẫu' : 'Chèn print kiểm tra'}
+                      </Button>
+                    ) : null}
+                  </Space>
+                </div>
               </Card>
+
 
               {hintResult && (
                 <Card
@@ -531,40 +584,6 @@ export function ProblemWorkspacePanel({
                 </Card>
               )}
 
-              {!compact && submissionItems.length > 0 && (
-                <Card size="small" title="Lịch sử nộp bài gần đây" className={styles.screenOnly ?? ''}>
-                  <Table<ProblemSubmissionSummary>
-                    size="small"
-                    rowKey="id"
-                    pagination={false}
-                    dataSource={submissionItems}
-                    columns={[
-                      {
-                        title: 'Trạng thái',
-                        dataIndex: 'status',
-                        render: (status: ProblemSubmissionSummary['status']) => (
-                          <Tag color={status === 'passed' ? 'success' : status === 'partial' ? 'warning' : 'error'}>
-                            {status === 'passed' ? 'Đạt hết' : status === 'partial' ? 'Đạt một phần' : status === 'error' ? 'Lỗi' : 'Chưa đạt'}
-                          </Tag>
-                        ),
-                      },
-                      {
-                        title: 'Test',
-                        render: (_v, row) => `${row.passedCount}/${row.totalCount}`,
-                      },
-                      {
-                        title: 'Điểm',
-                        render: (_v, row) => `${row.score}/${row.maxScore}`,
-                      },
-                      {
-                        title: 'Thời gian nộp',
-                        dataIndex: 'createdAt',
-                        render: (value: string) => new Date(value).toLocaleString('vi-VN'),
-                      },
-                    ]}
-                  />
-                </Card>
-              )}
             </Space>
           </div>
 
@@ -613,57 +632,63 @@ export function ProblemWorkspace({ slug, classroomId }: { slug: string; classroo
   }
 
   return (
-    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-      <div className={styles.screenOnly ?? ''} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Link href={classroomId ? `/classrooms/${classroomId}` : '/classrooms'}>← Quay lại lớp học</Link>
-        {navItems.length > 0 && (
-          <Space size={8}>
-            <Tooltip title={prevProblem ? `Bài trước: ${prevProblem.title}` : 'Không có bài trước'}>
-              {prevProblem ? (
-                <Link href={problemLink(prevProblem.slug)}>
-                  <Button icon={<ChevronLeft size={16} />} aria-label="Bài trước" />
-                </Link>
-              ) : (
-                <Button icon={<ChevronLeft size={16} />} disabled aria-label="Bài trước" />
-              )}
-            </Tooltip>
-            {currentIndex >= 0 && (
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Bài {currentIndex + 1} / {navItems.length}
-              </Typography.Text>
-            )}
-            <Tooltip title={nextProblem ? `Bài tiếp theo: ${nextProblem.title}` : 'Đã đến bài cuối'}>
-              {nextProblem ? (
-                <Link href={problemLink(nextProblem.slug)}>
-                  <Button icon={<ChevronRight size={16} />} aria-label="Bài tiếp theo" />
-                </Link>
-              ) : (
-                <Button icon={<ChevronRight size={16} />} disabled aria-label="Bài tiếp theo" />
-              )}
-            </Tooltip>
-          </Space>
+    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+      <div className={styles.titleRow}>
+        <Link href={classroomId ? `/classrooms/${classroomId}` : '/classrooms'} className={styles.screenOnly ?? ''}>
+          <Button icon={<ArrowLeft size={15} />} aria-label="Quay lại lớp học" />
+        </Link>
+        <Typography.Title level={4} style={{ margin: 0 }}>{item?.title ?? 'Bài tập'}</Typography.Title>
+        {item && (
+          <>
+            <Tag color={item.difficulty === 'easy' ? 'green' : item.difficulty === 'medium' ? 'orange' : 'red'}>
+              {item.difficulty === 'easy' ? 'Dễ' : item.difficulty === 'medium' ? 'Trung bình' : 'Nâng cao'}
+            </Tag>
+            {submissionItems.some((s) => s.status === 'passed') ? (
+              <Tag color="success">Đã đạt</Tag>
+            ) : submissionItems.length > 0 ? (
+              <Tag color="processing">Đã nộp {submissionItems.length} lần</Tag>
+            ) : null}
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              {`${item.topic} · Phiên bản ${item.publishedVersion ?? item.currentVersion}`}
+            </Typography.Text>
+          </>
         )}
+        <span className={styles.spacer} />
+        <Space size={6} className={styles.screenOnly ?? ''}>
+          {navItems.length > 0 && (
+            <>
+              <Tooltip title={prevProblem ? `Bài trước: ${prevProblem.title}` : 'Không có bài trước'}>
+                {prevProblem ? (
+                  <Link href={problemLink(prevProblem.slug)}>
+                    <Button icon={<ChevronLeft size={16} />} aria-label="Bài trước" />
+                  </Link>
+                ) : (
+                  <Button icon={<ChevronLeft size={16} />} disabled aria-label="Bài trước" />
+                )}
+              </Tooltip>
+              {currentIndex >= 0 && (
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  {`${currentIndex + 1} / ${navItems.length}`}
+                </Typography.Text>
+              )}
+              <Tooltip title={nextProblem ? `Bài tiếp theo: ${nextProblem.title}` : 'Đã đến bài cuối'}>
+                {nextProblem ? (
+                  <Link href={problemLink(nextProblem.slug)}>
+                    <Button icon={<ChevronRight size={16} />} aria-label="Bài tiếp theo" />
+                  </Link>
+                ) : (
+                  <Button icon={<ChevronRight size={16} />} disabled aria-label="Bài tiếp theo" />
+                )}
+              </Tooltip>
+            </>
+          )}
+          {item && (
+            <Tooltip title="In đề">
+              <Button icon={<Printer size={16} />} aria-label="In đề" onClick={() => window.print()} />
+            </Tooltip>
+          )}
+        </Space>
       </div>
-
-      <PageHeader
-        title={item?.title ?? 'Bài tập'}
-        description={item ? `${item.topic} · Python 3 · Phiên bản ${item.publishedVersion ?? item.currentVersion}` : 'Đang tải nội dung'}
-        extra={
-          item && (
-            <Space wrap>
-              <Tag color={item.difficulty === 'easy' ? 'green' : item.difficulty === 'medium' ? 'orange' : 'red'}>
-                {item.difficulty === 'easy' ? 'Dễ' : item.difficulty === 'medium' ? 'Trung bình' : 'Nâng cao'}
-              </Tag>
-              {submissionItems.some((s) => s.status === 'passed') ? (
-                <Tag color="success">Đã đạt</Tag>
-              ) : submissionItems.length > 0 ? (
-                <Tag color="processing">Đã nộp {submissionItems.length} lần</Tag>
-              ) : null}
-              <Button icon={<Printer size={16} />} onClick={() => window.print()}>In đề</Button>
-            </Space>
-          )
-        }
-      />
 
       {!enabled && <Alert type="warning" showIcon title="Cần đăng nhập để xem bài tập." />}
       <ProblemWorkspacePanel slug={slug} classroomId={classroomId} />
