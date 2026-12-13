@@ -1,15 +1,15 @@
 'use client';
 
 /**
- * Trang tổng hợp Kho bài tập cho giáo viên: danh sách bài của lớp bên trái (kèm tiến độ), bên phải là một bài
- * đang chọn với không gian làm bài realtime như trang làm bài và code học sinh đã nộp.
+ * Trang tổng hợp Kho bài tập cho giáo viên: gộp các bài của lớp vào một trang (10 câu/trang), mỗi câu là một
+ * không gian làm bài realtime như trang làm bài kèm code học sinh đã nộp; danh sách bên trái để nhảy nhanh tới bài.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Modal, Result, Segmented, Space, Tag, Typography, theme } from 'antd';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FileCode2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useIsFetching, useQuery } from '@tanstack/react-query';
+import { Alert, Button, Card, Empty, Modal, Pagination, Result, Segmented, Space, Tag, Typography, theme } from 'antd';
+import { ArrowLeft, ExternalLink, FileCode2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import {
   accountName,
   type Classroom,
@@ -25,6 +25,8 @@ import { apiRequest } from '../../services/api';
 import { ProblemWorkspacePanel } from '../problems/problem-workspace';
 import styles from './classroom-problem-overview.module.css';
 
+/** Số câu hiển thị trên một trang tổng hợp. */
+const PROBLEMS_PER_PAGE = 10;
 /** Giới hạn pageSize của API danh sách bài (problemListQuerySchema). */
 const API_MAX_PAGE_SIZE = 50;
 
@@ -101,8 +103,13 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
   const { mode } = useColorMode();
   const { token } = theme.useToken();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Mở từ nút "Mở bài" (có focus) thì vào thẳng bài đó, danh sách đóng cho IDE rộng; vào trang trống thì mở danh sách.
+  const [page, setPage] = useState<number | null>(null);
+  // Bài cần cuộn tới (từ nút "Mở bài" hoặc bấm trong danh sách); null khi đã cuộn xong.
+  const scrollTargetRef = useRef<string | null>(focus ?? null);
+  // Tăng mỗi lần bấm một bài để effect cuộn chạy lại, kể cả khi bấm lại đúng bài đang mở.
+  const [jumpCount, setJumpCount] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  // Vào từ nút "Mở bài" (có focus) thì danh sách đóng sẵn cho IDE rộng; vào trang trống thì mở danh sách.
   const [listOpen, setListOpen] = useState(!focus);
   const [filter, setFilter] = useState<ProblemFilter>('all');
   const [codeView, setCodeView] = useState<CodeView | null>(null);
@@ -125,12 +132,11 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
   const studentCount = summary?.studentCount ?? 0;
 
   const allProblems = problems.data ?? [];
-  const focusItem = focus ? allProblems.find((p) => p.id === focus || p.slug === focus) : undefined;
-  const selectedIndex = Math.max(
-    allProblems.findIndex((p) => p.id === (selectedId ?? focusItem?.id)),
-    0,
-  );
-  const selected = allProblems[selectedIndex];
+  const focusIndex = focus ? allProblems.findIndex((p) => p.id === focus || p.slug === focus) : -1;
+  const currentPage = page ?? (focusIndex >= 0 ? Math.floor(focusIndex / PROBLEMS_PER_PAGE) + 1 : 1);
+  const pageStart = (currentPage - 1) * PROBLEMS_PER_PAGE;
+  const pageItems = allProblems.slice(pageStart, pageStart + PROBLEMS_PER_PAGE);
+  const highlightedId = activeId ?? (focusIndex >= 0 ? allProblems[focusIndex]?.id : undefined);
   const passedCount = allProblems.filter((p) => progressState(summary?.byProblem.get(p.id), studentCount) === 'done').length;
   const visibleProblems = allProblems.filter((p) => {
     if (filter === 'all') return true;
@@ -138,9 +144,31 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
     return filter === 'done' ? done : !done;
   });
 
-  function selectProblem(id: string) {
-    setSelectedId(id);
+  // Chờ các đề trên trang tải xong rồi mới cuộn, để chiều cao các câu phía trên không còn thay đổi.
+  const fetchingProblemDetails = useIsFetching({ queryKey: ['problem'] });
+  useEffect(() => {
+    const wanted = scrollTargetRef.current;
+    if (!wanted || problems.isLoading || fetchingProblemDetails > 0) return;
+    const target = problems.data?.find((p) => p.id === wanted || p.slug === wanted);
+    const element = target ? document.getElementById(`overview-problem-${target.id}`) : null;
+    if (!element) return;
+    scrollTargetRef.current = null;
+    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [jumpCount, problems.data, problems.isLoading, fetchingProblemDetails, currentPage]);
+
+  /** Nhảy tới một bài: sang đúng trang chứa bài, cuộn tới nó và đóng danh sách cho IDE rộng. */
+  function jumpTo(id: string) {
+    const index = allProblems.findIndex((p) => p.id === id);
+    if (index < 0) return;
+    setPage(Math.floor(index / PROBLEMS_PER_PAGE) + 1);
+    setActiveId(id);
+    scrollTargetRef.current = id;
+    setJumpCount((count) => count + 1);
     setListOpen(false);
+  }
+
+  function changePage(next: number) {
+    setPage(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -154,12 +182,21 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
     return <Result status="403" title="Chỉ giáo viên của lớp được xem trang tổng hợp" extra={<Link href={`/classrooms/${classroomId}`}>Về lớp học</Link>} />;
   }
 
-  const selectedProgress = selected ? summary?.byProblem.get(selected.id) : undefined;
+  const pagination = allProblems.length > PROBLEMS_PER_PAGE ? (
+    <Pagination
+      size="small"
+      current={currentPage}
+      pageSize={PROBLEMS_PER_PAGE}
+      total={allProblems.length}
+      showSizeChanger={false}
+      onChange={changePage}
+    />
+  ) : null;
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       <div className={styles.titleRow}>
-        <Link href={`/classrooms/${classroomId}`} aria-label="Quay lại lớp học">
+        <Link href={`/classrooms/${classroomId}`}>
           <Button icon={<ArrowLeft size={15} />} aria-label="Quay lại lớp học" />
         </Link>
         <Typography.Title level={4} style={{ margin: 0 }}>Tổng hợp Kho bài tập</Typography.Title>
@@ -168,6 +205,17 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
             ? `${classroom.data.data.name} · ${allProblems.length} bài · ${studentCount} học sinh${summary ? ` · đạt ${passedCount}/${allProblems.length}` : ''}`
             : 'Đang tải thông tin lớp'}
         </Typography.Text>
+        <span className={styles.spacer} />
+        {allProblems.length > 0 && (
+          <Button
+            icon={listOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+            onClick={() => setListOpen((open) => !open)}
+            aria-expanded={listOpen}
+          >
+            {listOpen ? 'Ẩn danh sách' : `Danh sách bài (${allProblems.length})`}
+          </Button>
+        )}
+        {pagination}
       </div>
 
       {!enabled && <Alert type="warning" showIcon title="Chưa cấu hình Supabase hoặc API" />}
@@ -185,7 +233,7 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
       {(classroom.isLoading || problems.isLoading) && <Card loading />}
       {problems.data && allProblems.length === 0 && <Empty description="Lớp chưa có bài tập." />}
 
-      {selected && (
+      {pageItems.length > 0 && (
         <div className={styles.layout}>
           {listOpen && (
             <Card size="small" className={styles.sidebar ?? ''} styles={{ body: { padding: 8 } }}>
@@ -204,7 +252,7 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
               <ul className={styles.list} aria-label="Danh sách bài">
                 {visibleProblems.map((item) => {
                   const progress = summary?.byProblem.get(item.id);
-                  const active = item.id === selected.id;
+                  const active = item.id === highlightedId;
                   return (
                     <li key={item.id}>
                       <button
@@ -212,7 +260,7 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
                         className={styles.item}
                         aria-current={active ? 'true' : undefined}
                         style={active ? { background: token.colorPrimaryBg, color: token.colorPrimaryText } : undefined}
-                        onClick={() => selectProblem(item.id)}
+                        onClick={() => jumpTo(item.id)}
                       >
                         <span className={styles.dot} style={{ background: dotColor[progressState(progress, studentCount)] }} />
                         <span className={styles.itemTitle} title={item.title}>{item.title}</span>
@@ -231,63 +279,54 @@ export function ClassroomProblemOverview({ classroomId, focus }: { classroomId: 
           )}
 
           <div className={styles.main}>
-            <div className={styles.titleRow}>
-              <Button
-                icon={listOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
-                onClick={() => setListOpen((open) => !open)}
-                aria-expanded={listOpen}
-              >
-                {listOpen ? 'Ẩn danh sách' : `Danh sách bài (${allProblems.length})`}
-              </Button>
-              <Typography.Title level={5} style={{ margin: 0 }}>{selected.title}</Typography.Title>
-              <Tag color={selected.difficulty === 'easy' ? 'green' : selected.difficulty === 'medium' ? 'orange' : 'red'}>
-                {difficultyNames[selected.difficulty]}
-              </Tag>
-              <span className={styles.spacer} />
-              <Button
-                icon={<ChevronLeft size={15} />}
-                aria-label="Bài trước"
-                disabled={selectedIndex === 0}
-                onClick={() => selectProblem(allProblems[selectedIndex - 1]!.id)}
-              />
-              <Typography.Text type="secondary">{`${selectedIndex + 1} / ${allProblems.length}`}</Typography.Text>
-              <Button
-                icon={<ChevronRight size={15} />}
-                aria-label="Bài sau"
-                disabled={selectedIndex >= allProblems.length - 1}
-                onClick={() => selectProblem(allProblems[selectedIndex + 1]!.id)}
-              />
-              <Link href={`/problems/${selected.slug}?classroomId=${encodeURIComponent(classroomId)}`}>
-                <Button icon={<ExternalLink size={13} />}>Trang riêng</Button>
-              </Link>
-            </div>
-
-            <ProblemWorkspacePanel
-              key={selected.slug}
-              slug={selected.slug}
-              classroomId={classroomId}
-              compact
-              extraTab={{
-                label: 'Bài làm học sinh',
-                content: (
-                  <Space orientation="vertical" size={10} style={{ width: '100%' }}>
-                    {selectedProgress ? (
-                      <Space wrap size={4}>
-                        <Tag color="success">{`Đạt ${selectedProgress.passed}`}</Tag>
-                        <Tag color="processing">{`Chưa đạt ${selectedProgress.attempted}`}</Tag>
-                        <Tag>{`Chưa làm ${Math.max(studentCount - selectedProgress.passed - selectedProgress.attempted, 0)}`}</Tag>
-                      </Space>
-                    ) : null}
-                    <StudentSubmissions
-                      overview={overview}
-                      loading={results.isLoading}
-                      problemId={selected.id}
-                      onView={(studentName, status) => setCodeView({ studentName, problemTitle: selected.title, status })}
-                    />
-                  </Space>
-                ),
-              }}
-            />
+            {pageItems.map((item) => {
+              const progress = summary?.byProblem.get(item.id);
+              return (
+                <section key={item.id} id={`overview-problem-${item.id}`} className={styles.problem}>
+                  <div className={styles.titleRow}>
+                    <Typography.Title level={5} style={{ margin: 0 }}>{item.title}</Typography.Title>
+                    <Tag color={item.difficulty === 'easy' ? 'green' : item.difficulty === 'medium' ? 'orange' : 'red'}>
+                      {difficultyNames[item.difficulty]}
+                    </Tag>
+                    {item.id === highlightedId && <Tag color="gold">Đang mở</Tag>}
+                    <span className={styles.spacer} />
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      <span className={styles.dot} style={{ display: 'inline-block', marginRight: 6, background: dotColor[progressState(progress, studentCount)] }} />
+                      {progressLabel(progress, studentCount)}
+                    </Typography.Text>
+                    <Link href={`/problems/${item.slug}?classroomId=${encodeURIComponent(classroomId)}`}>
+                      <Button size="small" icon={<ExternalLink size={13} />}>Trang riêng</Button>
+                    </Link>
+                  </div>
+                  <ProblemWorkspacePanel
+                    slug={item.slug}
+                    classroomId={classroomId}
+                    compact
+                    extraTab={{
+                      label: 'Bài làm học sinh',
+                      content: (
+                        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                          {progress ? (
+                            <Space wrap size={4}>
+                              <Tag color="success">{`Đạt ${progress.passed}`}</Tag>
+                              <Tag color="processing">{`Chưa đạt ${progress.attempted}`}</Tag>
+                              <Tag>{`Chưa làm ${Math.max(studentCount - progress.passed - progress.attempted, 0)}`}</Tag>
+                            </Space>
+                          ) : null}
+                          <StudentSubmissions
+                            overview={overview}
+                            loading={results.isLoading}
+                            problemId={item.id}
+                            onView={(studentName, status) => setCodeView({ studentName, problemTitle: item.title, status })}
+                          />
+                        </Space>
+                      ),
+                    }}
+                  />
+                </section>
+              );
+            })}
+            {pagination && <div className={styles.footerPagination}>{pagination}</div>}
           </div>
         </div>
       )}
