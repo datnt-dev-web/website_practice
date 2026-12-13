@@ -151,15 +151,15 @@ async function loadProblemMap(problemIds: string[]): Promise<Map<string, Classro
   }]));
 }
 
-/** Chuyển bản ghi bản nháp sang DTO; yjsState truyền riêng để danh sách có thể bỏ trống. */
-function toProblemDraft(row: ClassroomProblemDraftModel, email: string, yjsState: string | null): ClassroomProblemDraft {
+/** Chuyển bản ghi bản nháp sang DTO. */
+function toProblemDraft(row: ClassroomProblemDraftModel, email: string): ClassroomProblemDraft {
   return {
     classroomId: row.classroomId,
     problemId: row.problemId,
     userId: row.userId,
     email,
     code: row.code,
-    yjsState,
+    yjsState: row.yjsState,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -1056,7 +1056,7 @@ export class SequelizeClassroomRepository implements ClassroomRepository {
     const row = await ClassroomProblemDraftModel.findOne({ where: { classroomId, problemId, userId } });
     if (!row) return null;
     const profile = await ProfileModel.findByPk(userId, { attributes: ['id', 'email'] });
-    return toProblemDraft(row, profile?.email ?? '', row.yjsState);
+    return toProblemDraft(row, profile?.email ?? '');
   }
 
   async upsertProblemDraft(
@@ -1068,22 +1068,5 @@ export class SequelizeClassroomRepository implements ClassroomRepository {
     await ClassroomProblemDraftModel.upsert({ classroomId, problemId, userId, code: input.code, yjsState: input.yjsState });
     const draft = await this.findProblemDraft(classroomId, problemId, userId);
     return draft!;
-  }
-
-  async listProblemDrafts(classroomId: string, problemIds: string[]): Promise<ClassroomProblemDraft[]> {
-    if (problemIds.length === 0) return [];
-    const members = await ClassMemberModel.findAll({ where: { classroomId, status: 'active' }, attributes: ['userId'] });
-    const userIds = members.map((member) => member.userId);
-    if (userIds.length === 0) return [];
-    const [rows, profiles] = await Promise.all([
-      ClassroomProblemDraftModel.findAll({
-        where: { classroomId, problemId: { [Op.in]: problemIds }, userId: { [Op.in]: userIds } },
-        attributes: ['classroomId', 'problemId', 'userId', 'code', 'updatedAt'],
-        order: [['updatedAt', 'DESC']],
-      }),
-      ProfileModel.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'email'] }),
-    ]);
-    const emails = new Map(profiles.map((profile) => [profile.id, profile.email]));
-    return rows.map((row) => toProblemDraft(row, emails.get(row.userId) ?? '', null));
   }
 }

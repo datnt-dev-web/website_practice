@@ -561,13 +561,6 @@ export class ClassroomService {
     return this.repository.upsertProblemDraft(id, problemId, userId, input);
   }
 
-  /** Giáo viên xem bản nháp (không kèm CRDT state) của các học sinh active cho nhiều bài. */
-  async listProblemDrafts(user: AuthUser, id: string, problemIds: string[]): Promise<ClassroomProblemDraft[]> {
-    await this.managed(user, id);
-    await this.assertProblemsInClassroom(id, problemIds);
-    return this.repository.listProblemDrafts(id, problemIds);
-  }
-
   private async assertProblemsInClassroom(id: string, problemIds: string[]): Promise<void> {
     if (!await this.repository.problemsBelongToClassroom(id, [...new Set(problemIds)])) {
       throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Problem not found');

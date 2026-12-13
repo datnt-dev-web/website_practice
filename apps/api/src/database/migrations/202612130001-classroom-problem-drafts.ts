@@ -29,9 +29,6 @@ export async function up({ context: query }: { context: QueryInterface }): Promi
     created_at: { type: DataTypes.DATE, allowNull: false },
     updated_at: { type: DataTypes.DATE, allowNull: false },
   });
-  await query.addIndex('classroom_problem_drafts', ['classroom_id', 'problem_id', 'updated_at'], {
-    name: 'classroom_problem_drafts_classroom_problem_updated_idx',
-  });
   await query.sequelize.query('ALTER TABLE classroom_problem_drafts ENABLE ROW LEVEL SECURITY');
 }
 

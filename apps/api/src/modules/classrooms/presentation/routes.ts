@@ -26,9 +26,6 @@ import { createDraftRateLimit } from './draft-rate-limit.js';
 import type { ClassroomService } from '../application/classroom-service.js';
 
 const id = z.uuid();
-/** Tối đa số bài tập được hỏi trong một lần xem bản nháp của giáo viên. */
-const MAX_DRAFT_PROBLEM_IDS = 50;
-const problemIdsQuery = z.string().transform((value) => value.split(',')).pipe(z.array(z.uuid()).min(1).max(MAX_DRAFT_PROBLEM_IDS));
 
 export function classroomRoutes(
   service: ClassroomService,
@@ -162,10 +159,6 @@ export function classroomRoutes(
     response.json({ success: true, data: await service.saveTopicFilter(response.locals.user as AuthUser, id.parse(request.params.id), request.body) });
   });
 
-  router.get('/:id/problem-drafts', draftRateLimit, requireRole('teacher', 'admin'), async (request, response) => {
-    const problemIds = problemIdsQuery.parse(request.query.problemIds);
-    response.json({ success: true, data: await service.listProblemDrafts(response.locals.user as AuthUser, id.parse(request.params.id), problemIds) });
-  });
   router.get('/:id/problems/:problemId/drafts/:userId', draftRateLimit, async (request, response) => {
     response.json({ success: true, data: await service.problemDraft(response.locals.user as AuthUser, id.parse(request.params.id), id.parse(request.params.problemId), id.parse(request.params.userId)) });
   });

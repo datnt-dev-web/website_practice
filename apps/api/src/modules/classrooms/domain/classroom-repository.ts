@@ -114,6 +114,4 @@ export interface ClassroomRepository {
     userId: string,
     input: ClassroomProblemDraftSave,
   ): Promise<ClassroomProblemDraft>;
-  /** Chỉ trả bản nháp của thành viên active và không kèm yjsState để payload nhẹ. */
-  listProblemDrafts(classroomId: string, problemIds: string[]): Promise<ClassroomProblemDraft[]>;
 }

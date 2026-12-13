@@ -25,7 +25,7 @@ import { problemRoutes } from '../modules/problems/presentation/routes.js';
 import { AlgorithmService } from '../modules/algorithms/application/algorithm-service.js';
 import { SequelizeAlgorithmRepository } from '../modules/algorithms/infrastructure/sequelize-algorithm-repository.js';
 import { algorithmRoutes } from '../modules/algorithms/presentation/routes.js';
-import { isDraftRequest } from '../modules/classrooms/presentation/draft-rate-limit.js';
+import { createDraftIpRateLimit, isDraftRequest } from '../modules/classrooms/presentation/draft-rate-limit.js';
 import { openApiDocument } from '../routes/openapi.js';
 
 export function createApp(options: { database?: Sequelize; auth?: RequestHandler; items?: DemoItemService; users?: UserManagementService; classrooms?: ClassroomService; problems?: ProblemService; algorithms?: AlgorithmService } = {}) {
@@ -36,6 +36,7 @@ export function createApp(options: { database?: Sequelize; auth?: RequestHandler
   app.use('/api/v1/algorithms', express.json({ limit: '3mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/v1', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false, skip: isDraftRequest }));
+  app.use('/api/v1', createDraftIpRateLimit());
   app.get('/api/v1/health', (_request, response) => response.json({ success: true, data: { status: 'ok' } }));
   app.get('/api/v1/ready', async (_request, response) => {
     if (!options.database) throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Database is not configured');
