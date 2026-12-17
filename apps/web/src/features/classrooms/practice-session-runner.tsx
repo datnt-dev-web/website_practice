@@ -24,6 +24,7 @@ import {
   theme,
 } from 'antd';
 import {
+  BookOpenCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -53,6 +54,7 @@ import { useMascotActions } from '../../providers/mascot-provider';
 import { LiveCodeEditorCard } from '../problems/live-code-editor-card';
 import { practiceRoomChannel } from '../problems/live-room';
 import { useProblemLiveDoc } from '../problems/use-problem-live-doc';
+import { PracticeAnswerDrawer, type AnswerDrawerTarget } from './practice-answer-drawer';
 import styles from './classroom-practice-tab.module.css';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -64,6 +66,8 @@ type RunnerQuestion =
       id: string;
       promptMd: string;
       options: string[];
+      correctIndex?: number | undefined;
+      explanation?: string | undefined;
       points: number;
     }
   | {
@@ -76,6 +80,27 @@ type RunnerQuestion =
       sourceProblemId?: string | null;
       legacySlug?: string;
     };
+
+function toAnswerDrawerTarget(item: RunnerQuestion, questionNumber: number): AnswerDrawerTarget {
+  if (item.kind === 'mcq') {
+    return {
+      kind: 'mcq',
+      id: item.id,
+      questionNumber,
+      promptMd: item.promptMd,
+      options: item.options,
+      correctIndex: item.correctIndex,
+      explanation: item.explanation,
+    };
+  }
+  return {
+    kind: 'essay',
+    id: item.id,
+    questionNumber,
+    title: item.title,
+    sourceProblemId: item.sourceProblemId ?? null,
+  };
+}
 
 function formatCountdown(seconds: number): string {
   const safe = Math.max(0, seconds);
@@ -93,6 +118,8 @@ function buildRunnerQuestions(practiceSet: ClassroomPracticeSet): RunnerQuestion
             id: q.id,
             promptMd: q.promptMd,
             options: q.options,
+            correctIndex: q.correctIndex,
+            explanation: q.explanation,
             points: q.points,
           }
         : {
@@ -353,11 +380,13 @@ export function PracticeSessionRunner({
   classroomId,
   practiceSet,
   reviewSubmission = null,
+  canManage = false,
   onExit,
 }: {
   classroomId: string;
   practiceSet: ClassroomPracticeSet;
   reviewSubmission?: PracticeSubmissionReview | null | undefined;
+  canManage?: boolean | undefined;
   onExit: () => void;
 }) {
   const { message } = App.useApp();
@@ -385,6 +414,7 @@ export function PracticeSessionRunner({
   const [gradeResult, setGradeResult] = useState<ClassroomPracticeGradeResult | null>(
     () => (reviewSubmission ? toGradeFromReview(reviewSubmission) : null),
   );
+  const [answerTarget, setAnswerTarget] = useState<AnswerDrawerTarget | null>(null);
   const autoSubmittedRef = useRef(false);
   const liveGettersRef = useRef<Record<string, () => string>>({});
 
@@ -713,6 +743,8 @@ export function PracticeSessionRunner({
             const activeEssayGrade = currentItem.kind === 'essay' ? essayGradeMap.get(currentItem.id) : undefined;
             const activeEssayRun = currentItem.kind === 'essay' ? essayRunResults[currentItem.id] : undefined;
 
+            const isShowingAnswer = canManage && answerTarget?.id === currentItem.id;
+
             return (
               <Card
                 key={currentItem.id}
@@ -721,6 +753,23 @@ export function PracticeSessionRunner({
                 {...(activeQuestionId === currentItem.id
                   ? { style: { borderColor: token.colorPrimaryBorder, boxShadow: `0 0 0 1px ${token.colorPrimaryBorder}` } }
                   : {})}
+                extra={
+                  canManage ? (
+                    <Tooltip title={isShowingAnswer ? 'Đang mở đáp án câu này (bấm để đóng)' : 'Xem đáp án (giáo viên)'}>
+                      <Button
+                        size="small"
+                        type={isShowingAnswer ? 'primary' : 'text'}
+                        icon={<BookOpenCheck size={15} />}
+                        aria-label={`Xem đáp án câu ${globalIndex + 1}`}
+                        onClick={() => {
+                          setAnswerTarget((prev) =>
+                            prev?.id === currentItem.id ? null : toAnswerDrawerTarget(currentItem, globalIndex + 1),
+                          );
+                        }}
+                      />
+                    </Tooltip>
+                  ) : null
+                }
                 title={
                   <Space wrap>
                     <Typography.Text strong>{`Câu ${globalIndex + 1} / ${items.length}`}</Typography.Text>
@@ -987,6 +1036,10 @@ export function PracticeSessionRunner({
           </Space>
         </Card>
       </div>
+
+      {canManage ? (
+        <PracticeAnswerDrawer target={answerTarget} onClose={() => setAnswerTarget(null)} />
+      ) : null}
     </Space>
   );
 }

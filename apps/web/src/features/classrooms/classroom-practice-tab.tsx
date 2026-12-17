@@ -97,6 +97,7 @@ export function ClassroomPracticeTab({
         classroomId={classroomId}
         practiceSet={reviewState.set}
         reviewSubmission={reviewState.review}
+        canManage={canManage}
         onExit={() => {
           setReviewState(null);
           setSidebarFocus(false);
@@ -111,6 +112,7 @@ export function ClassroomPracticeTab({
         key={activeSet.id}
         classroomId={classroomId}
         practiceSet={activeSet}
+        canManage={canManage}
         onExit={() => {
           setActiveSet(null);
           setSidebarFocus(false);
