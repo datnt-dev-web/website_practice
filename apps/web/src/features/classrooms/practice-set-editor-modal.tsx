@@ -24,8 +24,9 @@ import {
   Tag,
   Tooltip,
   Typography,
+  Upload,
 } from 'antd';
-import { ArrowDown, ArrowUp, BookOpen, Code2, Eye, ListChecks, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Code2, Download, Eye, ListChecks, Plus, Trash2, Upload as UploadIcon } from 'lucide-react';
 import type {
   ClassroomPracticeInput,
   ClassroomPracticeSet,
@@ -39,6 +40,7 @@ import { apiRequest } from '../../services/api';
 import { CodeEditor } from '../../components/common/code-editor';
 import { MarkdownView } from '../../components/common/markdown-view';
 import { useColorMode } from '../../providers/app-providers';
+import { parsePracticeSetImportJson, serializePracticeSetExportJson } from './practice-set-json';
 import styles from './classroom-practice-tab.module.css';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -190,6 +192,7 @@ function PracticeSetEditorForm({
     value: item.slug,
     label: `${item.title} (${item.topic})`,
   }));
+  const allowedClassroomProblemIds = new Set((bankProblems.data?.data.items ?? []).map((item) => item.id));
 
   function updateQuestion(index: number, updater: (current: PracticeQuestion) => PracticeQuestion) {
     setQuestions((prev) => prev.map((item, idx) => (idx === index ? updater(item) : item)));
@@ -238,17 +241,17 @@ function PracticeSetEditorForm({
     }
   }
 
-  function handleSave() {
+  function buildValidatedInput(): ClassroomPracticeInput | null {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length < 2) {
       message.warning('Tên đề luyện tập cần ít nhất 2 ký tự.');
-      return;
+      return null;
     }
 
     const preservedProblemIds = questions.length === 0 ? (initialSet?.problemIds ?? []) : [];
     if (questions.length === 0 && preservedProblemIds.length === 0) {
       message.warning('Hãy thêm ít nhất 1 câu trắc nghiệm hoặc tự luận.');
-      return;
+      return null;
     }
 
     for (let i = 0; i < questions.length; i += 1) {
@@ -258,25 +261,25 @@ function PracticeSetEditorForm({
       if (q.type === 'mcq') {
         if (!q.promptMd.trim()) {
           message.warning(`${numberLabel} (Trắc nghiệm): vui lòng nhập nội dung câu hỏi.`);
-          return;
+          return null;
         }
         const trimmedOptions = q.options.map((opt) => opt.trim());
         if (trimmedOptions.length < 2 || trimmedOptions.some((opt) => !opt)) {
           message.warning(`${numberLabel} (Trắc nghiệm): tất cả lựa chọn phải có nội dung.`);
-          return;
+          return null;
         }
         if (q.correctIndex < 0 || q.correctIndex >= trimmedOptions.length) {
           message.warning(`${numberLabel} (Trắc nghiệm): hãy chọn đáp án đúng hợp lệ.`);
-          return;
+          return null;
         }
       } else {
         if (!q.title.trim()) {
           message.warning(`${numberLabel} (Tự luận): vui lòng nhập tiêu đề câu hỏi.`);
-          return;
+          return null;
         }
         if (!q.promptMd.trim()) {
           message.warning(`${numberLabel} (Tự luận): vui lòng nhập đề bài.`);
-          return;
+          return null;
         }
       }
     }
@@ -305,12 +308,12 @@ function PracticeSetEditorForm({
       const parsed = new Date(dueAtLocal);
       if (Number.isNaN(parsed.getTime())) {
         message.warning('Hạn nộp không hợp lệ.');
-        return;
+        return null;
       }
       dueAtIso = parsed.toISOString();
     }
 
-    onSubmit({
+    return {
       title: trimmedTitle,
       description: description.trim(),
       durationMinutes,
@@ -319,7 +322,47 @@ function PracticeSetEditorForm({
       maxAttempts,
       problemIds: linkedProblemIds.length > 0 ? [...new Set(linkedProblemIds)] : preservedProblemIds,
       questions: sanitizedQuestions,
-    });
+    };
+  }
+
+  function handleSave() {
+    const payload = buildValidatedInput();
+    if (!payload) return;
+    onSubmit(payload);
+  }
+
+  async function handleImportJsonFile(file: File) {
+    if (!/\.json$/i.test(file.name) || file.size > 1024 * 1024) {
+      message.error('Chỉ nhận tệp .json tối đa 1 MB.');
+      return Upload.LIST_IGNORE;
+    }
+    try {
+      const rawText = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      const imported = parsePracticeSetImportJson(rawText, allowedClassroomProblemIds);
+      setTitle(imported.title);
+      setDescription(imported.description);
+      setDurationMinutes(imported.durationMinutes);
+      setStatus(imported.status);
+      setDueAtLocal(toLocalDatetimeInput(imported.dueAt));
+      setMaxAttempts(imported.maxAttempts ?? null);
+      setQuestions(imported.questions);
+      message.success(`Đã nhập ${imported.questions.length} câu hỏi từ "${file.name}".`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Không đọc được tệp JSON đề luyện tập.');
+    }
+    return Upload.LIST_IGNORE;
+  }
+
+  function handleExportJson() {
+    const payload = buildValidatedInput();
+    if (!payload) return;
+    const blob = new Blob([serializePracticeSetExportJson(payload)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${payload.title.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'de-luyen-tap'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   const mcqCount = questions.filter((q) => q.type === 'mcq').length;
@@ -328,7 +371,22 @@ function PracticeSetEditorForm({
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <Card size="small" title="Thông tin chung của đề">
+      <Card
+        size="small"
+        title="Thông tin chung của đề"
+        extra={
+          <Space size={8} wrap>
+            <Upload accept=".json,application/json" showUploadList={false} beforeUpload={handleImportJsonFile}>
+              <Button size="small" icon={<UploadIcon size={14} />}>
+                Nhập đề (.json)
+              </Button>
+            </Upload>
+            <Button size="small" icon={<Download size={14} />} onClick={handleExportJson}>
+              Xuất đề (.json)
+            </Button>
+          </Space>
+        }
+      >
         <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <div>
             <Typography.Text strong>Tên đề luyện tập *</Typography.Text>

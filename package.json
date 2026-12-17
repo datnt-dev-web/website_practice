@@ -26,6 +26,7 @@
     "test:e2e": "playwright test",
     "db:migrate": "npm run db:migrate -w @starter/api",
     "db:seed": "npm run db:seed -w @starter/api",
+    "db:seed:tin11": "npm run build -w @starter/shared && node --env-file-if-exists=.env infra/scripts/seed-tin11-python-practice.mjs",
     "account:provision": "npm run build -w @starter/shared && node --env-file=.env infra/scripts/provision-account.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
