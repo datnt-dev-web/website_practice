@@ -12,3 +12,8 @@ export const DRAFT_AUTOSAVE_DELAY_MS = 1500;
 export function liveRoomChannel(classroomId: string, problemId: string): string {
   return `classroom-problem-room:${classroomId}:${problemId}`;
 }
+
+/** Tên kênh Supabase Realtime cho câu tự luận độc lập (không gắn problemId) trong đề luyện tập của lớp. */
+export function practiceRoomChannel(classroomId: string, practiceSetId: string, questionId: string): string {
+  return `classroom-practice-room:${classroomId}:${practiceSetId}:${questionId}`;
+}

@@ -25,7 +25,6 @@ import {
   Tag,
   Tooltip,
   Typography,
-  theme,
 } from 'antd';
 import {
   ArrowLeft,
@@ -39,7 +38,6 @@ import {
   RotateCcw,
   Send,
   Terminal,
-  Users,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -51,12 +49,12 @@ import type {
   ProblemSubmissionSummary,
   ProblemSubmitResult,
 } from '@starter/shared';
-import { CodeEditor } from '../../components/common/code-editor';
 import { MarkdownView } from '../../components/common/markdown-view';
 import { useColorMode } from '../../providers/app-providers';
 import { useMascotActions } from '../../providers/mascot-provider';
 import { apiRequest } from '../../services/api';
 import { supabaseConfigured } from '../../lib/supabase/config';
+import { LiveCodeEditorCard } from './live-code-editor-card';
 import { useProblemLiveDoc } from './use-problem-live-doc';
 import styles from './problem-workspace.module.css';
 
@@ -95,7 +93,6 @@ export function ProblemWorkspacePanel({
   const { mode } = useColorMode();
   const { celebrate, react } = useMascotActions();
   const screens = Grid.useBreakpoint();
-  const { token } = theme.useToken();
   const isMobile = screens.md === false;
   const [draftCode, setDraftCode] = useState<string | null>(() => readSavedProblemDraft(slug));
   const [customInput, setCustomInput] = useState('');
@@ -335,36 +332,15 @@ export function ProblemWorkspacePanel({
             </Card>
 
             <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-              {liveDoc.peerCss && <style>{liveDoc.peerCss}</style>}
-              <Card
-                size="small"
+              <LiveCodeEditorCard
+                editorKey={classroomId ? `live-${classroomId}-${item.id}` : `personal-${slug}`}
+                height={EDITOR_HEIGHT}
+                theme={mode === 'dark' ? 'vs-dark' : 'light'}
+                liveDoc={classroomId ? liveDoc : undefined}
+                value={classroomId ? undefined : code}
+                onChange={classroomId ? undefined : (value) => updateCodeDraft(value)}
+                showEditor={showCodeEditor}
                 className={`${styles.code} ${activeTab !== 'code' ? styles.mobileHidden : ''}`}
-                title={
-                  <Space size={8} wrap style={{ fontSize: 12, fontWeight: 400 }}>
-                    <Typography.Text strong style={{ fontSize: 13 }}>main.py</Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>Python 3</Typography.Text>
-                    {classroomId && (
-                      <Typography.Text style={{ fontSize: 12, color: liveDoc.connected ? token.colorSuccess : token.colorTextSecondary }}>
-                        <span className={styles.liveDot} style={{ background: liveDoc.connected ? token.colorSuccess : token.colorTextQuaternary }} />
-                        {liveDoc.connected ? 'Realtime' : 'Đang kết nối...'}
-                      </Typography.Text>
-                    )}
-                    {classroomId && liveDoc.onlinePeers.length > 0 && (
-                      <Tooltip title={`${liveDoc.onlinePeers.length} người đang mở`}>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          <Users size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
-                          {liveDoc.onlinePeers.map((peer, index) => (
-                            <span key={peer.tabId ?? peer.userId}>
-                              {index > 0 ? ', ' : ''}
-                              <span className={styles.liveDot} style={{ background: peer.color }} />
-                              {`${peer.username}${peer.isTeacher ? ' (GV)' : ''}`}
-                            </span>
-                          ))}
-                        </Typography.Text>
-                      </Tooltip>
-                    )}
-                  </Space>
-                }
                 extra={
                   <Space size={4}>
                     <Tooltip title="Khôi phục mẫu">
@@ -403,67 +379,32 @@ export function ProblemWorkspacePanel({
                     </Button>
                   </Space>
                 }
-                styles={{ body: { padding: 0 } }}
-              >
-                {classroomId && liveDoc.loadError && (
-                  <Alert
-                    type="error"
-                    showIcon
-                    banner
-                    title={liveDoc.loadError}
-                    action={<Button size="small" onClick={liveDoc.retryLoad}>Thử lại</Button>}
-                  />
-                )}
-                {classroomId && liveDoc.saveError && <Alert type="warning" showIcon banner title={liveDoc.saveError} />}
-                {showCodeEditor ? (
-                  classroomId ? (
-                    <CodeEditor
-                      key={`live-${classroomId}-${item.id}`}
-                      language="python"
-                      theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                      height={EDITOR_HEIGHT}
-                      defaultValue={liveDoc.codeText}
-                      // Chỉ cho gõ khi được sửa và Y.Doc đã nạp xong bản nháp, tránh mất chữ gõ sớm.
-                      options={{ readOnly: !(liveDoc.canEdit && liveDoc.ready) }}
-                      onMount={(editor, monaco) => liveDoc.handleEditorMount(editor, monaco)}
+                footer={
+                  <div className={styles.codeFooter}>
+                    <Input.TextArea
+                      autoSize={{ minRows: 1, maxRows: 4 }}
+                      value={customInput}
+                      onChange={(event) => setCustomInput(event.target.value)}
+                      placeholder="stdin khi chạy thử (tùy chọn, dùng cho input())"
                     />
-                  ) : (
-                    <CodeEditor
-                      key={`personal-${slug}`}
-                      language="python"
-                      theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                      height={EDITOR_HEIGHT}
-                      value={code}
-                      onChange={(value) => updateCodeDraft(value ?? '')}
-                    />
-                  )
-                ) : (
-                  <Skeleton active paragraph={{ rows: 8 }} style={{ padding: 12 }} />
-                )}
-                <div className={styles.codeFooter}>
-                  <Input.TextArea
-                    autoSize={{ minRows: 1, maxRows: 4 }}
-                    value={customInput}
-                    onChange={(event) => setCustomInput(event.target.value)}
-                    placeholder="stdin khi chạy thử (tùy chọn, dùng cho input())"
-                  />
-                  <Space size={4} wrap>
-                    <Button
-                      size="small"
-                      icon={<Lightbulb size={13} />}
-                      loading={hintMutation.isPending}
-                      onClick={() => hintMutation.mutate()}
-                    >
-                      Gợi ý sửa lỗi
-                    </Button>
-                    {item.tests.some((t) => t.visibility === 'sample') ? (
-                      <Button size="small" icon={<Terminal size={13} />} onClick={insertQuickDebugCall}>
-                        {item.judgeMode === 'stdin' ? 'Nạp input mẫu' : 'Chèn print kiểm tra'}
+                    <Space size={4} wrap>
+                      <Button
+                        size="small"
+                        icon={<Lightbulb size={13} />}
+                        loading={hintMutation.isPending}
+                        onClick={() => hintMutation.mutate()}
+                      >
+                        Gợi ý sửa lỗi
                       </Button>
-                    ) : null}
-                  </Space>
-                </div>
-              </Card>
+                      {item.tests.some((t) => t.visibility === 'sample') ? (
+                        <Button size="small" icon={<Terminal size={13} />} onClick={insertQuickDebugCall}>
+                          {item.judgeMode === 'stdin' ? 'Nạp input mẫu' : 'Chèn print kiểm tra'}
+                        </Button>
+                      ) : null}
+                    </Space>
+                  </div>
+                }
+              />
 
 
               {hintResult && (

@@ -6,7 +6,7 @@
  * và nút Nộp bài đặt ở cuối câu cuối cùng.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -29,6 +29,7 @@ import {
   ChevronRight,
   Clock,
   Code2,
+  Copy,
   ListChecks,
   Play,
   RotateCcw,
@@ -45,10 +46,13 @@ import type {
   ProblemDetail,
 } from '@starter/shared';
 import { apiRequest } from '../../services/api';
-import { CodeEditor } from '../../components/common/code-editor';
 import { MarkdownView } from '../../components/common/markdown-view';
+import { supabaseConfigured } from '../../lib/supabase/config';
 import { useColorMode } from '../../providers/app-providers';
 import { useMascotActions } from '../../providers/mascot-provider';
+import { LiveCodeEditorCard } from '../problems/live-code-editor-card';
+import { practiceRoomChannel } from '../problems/live-room';
+import { useProblemLiveDoc } from '../problems/use-problem-live-doc';
 import styles from './classroom-practice-tab.module.css';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -69,6 +73,7 @@ type RunnerQuestion =
       promptMd: string;
       starterCode: string;
       points: number;
+      sourceProblemId?: string | null;
       legacySlug?: string;
     };
 
@@ -97,6 +102,7 @@ function buildRunnerQuestions(practiceSet: ClassroomPracticeSet): RunnerQuestion
             promptMd: q.promptMd,
             starterCode: q.starterCode,
             points: q.points,
+            sourceProblemId: q.sourceProblemId ?? null,
           },
     );
   }
@@ -108,6 +114,7 @@ function buildRunnerQuestions(practiceSet: ClassroomPracticeSet): RunnerQuestion
     promptMd: '',
     starterCode: '',
     points: 10,
+    sourceProblemId: problem.id,
     legacySlug: problem.slug,
   }));
 }
@@ -142,6 +149,203 @@ function toGradeFromReview(review: PracticeSubmissionReview): ClassroomPracticeG
     results: review.results,
     essayResults: review.essayResults,
   };
+}
+
+/** Khối tự luận trong đề luyện tập: tái sử dụng `useProblemLiveDoc` và `LiveCodeEditorCard` để đồng bộ code realtime. */
+function PracticeEssayQuestionBlock({
+  classroomId,
+  practiceSetId,
+  questionId,
+  sourceProblemId,
+  legacySlug,
+  legacyLoading,
+  promptMd,
+  starterCode,
+  fallbackValue,
+  customInput,
+  readOnly,
+  running,
+  runResult,
+  gradeResult,
+  questionNumber,
+  themeMode,
+  onFallbackChange,
+  onLiveCodeSync,
+  registerCodeGetter,
+  onCustomInputChange,
+  onRunEssay,
+  onCopySuccess,
+}: {
+  classroomId: string;
+  practiceSetId: string;
+  questionId: string;
+  sourceProblemId?: string | null | undefined;
+  legacySlug?: string | undefined;
+  legacyLoading: boolean;
+  promptMd: string;
+  starterCode: string;
+  fallbackValue: string;
+  customInput: string;
+  readOnly: boolean;
+  running: boolean;
+  runResult?: ClassroomPracticeEssayRunResult | undefined;
+  gradeResult?: ClassroomPracticeEssayGrade | undefined;
+  questionNumber: number;
+  themeMode: 'dark' | 'light';
+  onFallbackChange: (questionId: string, nextValue: string) => void;
+  onLiveCodeSync: (questionId: string, nextValue: string) => void;
+  registerCodeGetter: (questionId: string, getter: (() => string) | null) => void;
+  onCustomInputChange: (questionId: string, nextInput: string) => void;
+  onRunEssay: (questionId: string, code: string, customInput: string) => void;
+  onCopySuccess: () => void;
+}) {
+  const liveEnabled =
+    !readOnly &&
+    supabaseConfigured &&
+    Boolean(process.env.NEXT_PUBLIC_API_URL) &&
+    (!legacySlug || !legacyLoading);
+
+  const liveDoc = useProblemLiveDoc({
+    classroomId,
+    problemId: sourceProblemId ?? undefined,
+    slug: legacySlug ?? questionId,
+    starterCode,
+    enabled: liveEnabled,
+    roomChannel: sourceProblemId ? undefined : practiceRoomChannel(classroomId, practiceSetId, questionId),
+    localDraftKey: `practice-draft:${practiceSetId}:${questionId}`,
+  });
+
+  useEffect(() => {
+    if (!liveEnabled || !liveDoc.ready) {
+      registerCodeGetter(questionId, null);
+      return;
+    }
+    registerCodeGetter(questionId, () => liveDoc.getCode());
+    return () => registerCodeGetter(questionId, null);
+  }, [liveDoc, liveEnabled, questionId, registerCodeGetter]);
+
+  useEffect(() => {
+    if (!liveEnabled || !liveDoc.ready) return;
+    onLiveCodeSync(questionId, liveDoc.codeText);
+  }, [liveDoc.codeText, liveDoc.ready, liveEnabled, onLiveCodeSync, questionId]);
+
+  const activeCode = liveEnabled ? liveDoc.codeText : fallbackValue;
+  const liveNotReady = liveEnabled && !liveDoc.ready;
+
+  function currentCode(): string {
+    return liveEnabled ? liveDoc.getCode() : fallbackValue;
+  }
+
+  function handleResetStarter() {
+    if (liveEnabled) {
+      liveDoc.setCode(starterCode);
+      return;
+    }
+    onFallbackChange(questionId, starterCode);
+  }
+
+  return (
+    <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+      <div>
+        {legacySlug && legacyLoading ? (
+          <Skeleton active paragraph={{ rows: 4 }} />
+        ) : promptMd.trim() ? (
+          <MarkdownView source={promptMd} />
+        ) : (
+          <Typography.Text type="secondary">Không có nội dung đề bài bổ sung.</Typography.Text>
+        )}
+      </div>
+
+      <LiveCodeEditorCard
+        editorKey={
+          liveEnabled
+            ? `practice-live-${classroomId}-${sourceProblemId ?? questionId}`
+            : `practice-static-${questionId}-${readOnly ? 'ro' : 'rw'}`
+        }
+        height={340}
+        theme={themeMode === 'dark' ? 'vs-dark' : 'light'}
+        liveDoc={liveEnabled ? liveDoc : undefined}
+        value={liveEnabled ? undefined : fallbackValue}
+        onChange={liveEnabled ? undefined : (next) => onFallbackChange(questionId, next)}
+        readOnly={readOnly}
+        extra={
+          <Space size={6} wrap>
+            <Tooltip title="Khôi phục mẫu">
+              <Button
+                size="small"
+                type="text"
+                icon={<RotateCcw size={14} />}
+                aria-label="Khôi phục mẫu"
+                disabled={readOnly || liveNotReady}
+                onClick={handleResetStarter}
+              />
+            </Tooltip>
+            <Tooltip title="Sao chép code">
+              <Button
+                size="small"
+                type="text"
+                icon={<Copy size={14} />}
+                aria-label="Sao chép code"
+                onClick={() => {
+                  void navigator.clipboard.writeText(currentCode());
+                  onCopySuccess();
+                }}
+              />
+            </Tooltip>
+          </Space>
+        }
+      />
+
+      {!readOnly ? (
+        <>
+          <Input.TextArea
+            rows={2}
+            value={customInput}
+            placeholder="Dữ liệu đầu vào stdin khi chạy thử (tùy chọn, dùng cho input())"
+            onChange={(event) => onCustomInputChange(questionId, event.target.value)}
+          />
+          <Space wrap>
+            <Button
+              icon={<Play size={14} />}
+              loading={running}
+              disabled={!activeCode.trim() || liveNotReady}
+              onClick={() => onRunEssay(questionId, currentCode(), customInput)}
+            >
+              Chạy thử (Run &amp; Debug)
+            </Button>
+          </Space>
+        </>
+      ) : null}
+
+      {runResult ? (
+        <Alert
+          type={runResult.status === 'executed' ? 'success' : 'error'}
+          showIcon
+          title={
+            runResult.status === 'executed'
+              ? `Đã chạy thử xong (${runResult.durationMs}ms)`
+              : `Lỗi chạy thử (${runResult.durationMs}ms)`
+          }
+          description={
+            <Space orientation="vertical" size={6} style={{ width: '100%' }}>
+              {runResult.error ? <Typography.Text type="danger">{runResult.error}</Typography.Text> : null}
+              <pre className={styles.sampleOutput}>
+                {runResult.stdout.trim() ? runResult.stdout : '(Không có dữ liệu print ra màn hình)'}
+              </pre>
+            </Space>
+          }
+        />
+      ) : null}
+
+      {gradeResult ? (
+        <Alert
+          type={gradeResult.status === 'passed' || gradeResult.status === 'submitted' ? 'success' : 'warning'}
+          showIcon
+          title={`Kết quả nộp bài câu ${questionNumber}: ${gradeResult.message}`}
+        />
+      ) : null}
+    </Space>
+  );
 }
 
 /** Trình làm bài và xem lại bài luyện tập 5 câu/trang kèm bản đồ câu hỏi và Run & Debug. */
@@ -182,6 +386,38 @@ export function PracticeSessionRunner({
     () => (reviewSubmission ? toGradeFromReview(reviewSubmission) : null),
   );
   const autoSubmittedRef = useRef(false);
+  const liveGettersRef = useRef<Record<string, () => string>>({});
+
+  const registerCodeGetter = useCallback((questionId: string, getter: (() => string) | null) => {
+    if (getter) {
+      liveGettersRef.current[questionId] = getter;
+    } else {
+      delete liveGettersRef.current[questionId];
+    }
+  }, []);
+
+  const syncLiveEssayDraft = useCallback((questionId: string, nextValue: string) => {
+    setCodeDrafts((prev) => (prev[questionId] === nextValue ? prev : { ...prev, [questionId]: nextValue }));
+  }, []);
+
+  const updateEssayDraft = useCallback(
+    (questionId: string, nextValue: string) => {
+      setActiveQuestionId(questionId);
+      setCodeDrafts((prev) => ({ ...prev, [questionId]: nextValue }));
+      if (!isReviewMode && typeof window !== 'undefined') {
+        window.localStorage.setItem(`practice-draft:${practiceSet.id}:${questionId}`, nextValue);
+      }
+    },
+    [isReviewMode, practiceSet.id],
+  );
+
+  const handleCustomInputChange = useCallback((questionId: string, nextInput: string) => {
+    setCustomInputs((prev) => ({ ...prev, [questionId]: nextInput }));
+  }, []);
+
+  const handleCopySuccess = useCallback(() => {
+    celebrate('Đã sao chép code! Tiếp tục viết thuật toán thôi!');
+  }, [celebrate]);
 
   const safePage = Math.min(currentPage, totalPages - 1);
   const pageStart = safePage * PAGE_SIZE;
@@ -240,6 +476,15 @@ export function PracticeSessionRunner({
     },
   });
 
+  const { mutate: runEssay } = runEssayMutation;
+  const handleRunEssay = useCallback(
+    (questionId: string, code: string, customInput: string) => {
+      setActiveQuestionId(questionId);
+      runEssay({ questionId, code, customInput });
+    },
+    [runEssay],
+  );
+
   const submitMutation = useMutation({
     mutationFn: (payload: { answers: Record<string, number>; essayCodes: Record<string, string> }) =>
       apiRequest<ClassroomPracticeGradeResult>(`/classrooms/${classroomId}/practice-sets/${practiceSet.id}/submit`, {
@@ -269,7 +514,7 @@ export function PracticeSessionRunner({
     const collected: Record<string, string> = {};
     for (const item of items) {
       if (item.kind !== 'essay') continue;
-      const saved = codeDrafts[item.id];
+      const saved = liveGettersRef.current[item.id]?.() ?? codeDrafts[item.id];
       const legacyStarter = legacyDetailMap.get(item.id)?.detail?.starterCode ?? item.starterCode;
       const value = saved ?? legacyStarter;
       if (value.trim()) {
@@ -283,7 +528,9 @@ export function PracticeSessionRunner({
   useEffect(() => {
     submitLatestRef.current = () => {
       if (isReviewMode || gradeResult || submitMutation.isPending) return;
-      submitMutation.mutate({ answers: mcqAnswers, essayCodes: collectEssayCodes() });
+      const essayCodes = collectEssayCodes();
+      setCodeDrafts((prev) => ({ ...prev, ...essayCodes }));
+      submitMutation.mutate({ answers: mcqAnswers, essayCodes });
     };
   });
 
@@ -329,13 +576,6 @@ export function PracticeSessionRunner({
   const mcqCount = items.filter((item) => item.kind === 'mcq').length;
   const essayCount = items.filter((item) => item.kind === 'essay').length;
 
-  function updateEssayDraft(questionId: string, nextValue: string) {
-    setCodeDrafts((prev) => ({ ...prev, [questionId]: nextValue }));
-    if (!isReviewMode && typeof window !== 'undefined') {
-      window.localStorage.setItem(`practice-draft:${practiceSet.id}:${questionId}`, nextValue);
-    }
-  }
-
   function jumpToQuestion(index: number) {
     const targetItem = items[index];
     if (!targetItem) return;
@@ -370,9 +610,11 @@ export function PracticeSessionRunner({
   }
 
   function handleSubmit() {
+    const essayCodes = collectEssayCodes();
+    setCodeDrafts((prev) => ({ ...prev, ...essayCodes }));
     submitMutation.mutate({
       answers: mcqAnswers,
-      essayCodes: collectEssayCodes(),
+      essayCodes,
     });
   }
 
@@ -571,118 +813,30 @@ export function PracticeSessionRunner({
                     ) : null}
                   </Space>
                 ) : (
-                  <Space orientation="vertical" size={14} style={{ width: '100%' }}>
-                    <div>
-                      {currentItem.legacySlug && legacyState?.loading ? (
-                        <Skeleton active paragraph={{ rows: 4 }} />
-                      ) : activeEssayPrompt.trim() ? (
-                        <MarkdownView source={activeEssayPrompt} />
-                      ) : (
-                        <Typography.Text type="secondary">Không có nội dung đề bài bổ sung.</Typography.Text>
-                      )}
-                    </div>
-
-                    <Card
-                      size="small"
-                      title="Trình soạn thảo Python (IDE hỗ trợ gợi ý code)"
-                      extra={
-                        <Space size={8} wrap>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            Gõ ký tự hoặc bấm Ctrl+Space để mở gợi ý
-                          </Typography.Text>
-                          <Button
-                            size="small"
-                            disabled={Boolean(gradeResult)}
-                            onClick={() => updateEssayDraft(currentItem.id, activeEssayStarter)}
-                          >
-                            Khôi phục mẫu
-                          </Button>
-                        </Space>
-                      }
-                      styles={{ body: { padding: 0, overflow: 'hidden', borderRadius: 8 } }}
-                    >
-                      <CodeEditor
-                        language="python"
-                        height={340}
-                        theme={mode === 'dark' ? 'vs-dark' : 'light'}
-                        value={activeEssayValue}
-                        options={{ readOnly: Boolean(gradeResult) }}
-                        onChange={(next) => {
-                          if (gradeResult) return;
-                          setActiveQuestionId(currentItem.id);
-                          updateEssayDraft(currentItem.id, next ?? '');
-                        }}
-                      />
-                    </Card>
-
-                    {!gradeResult ? (
-                      <>
-                        <Input.TextArea
-                          rows={2}
-                          value={customInputs[currentItem.id] ?? ''}
-                          placeholder="Dữ liệu đầu vào stdin khi chạy thử (tùy chọn, dùng cho input())"
-                          onChange={(event) =>
-                            setCustomInputs((prev) => ({
-                              ...prev,
-                              [currentItem.id]: event.target.value,
-                            }))
-                          }
-                        />
-                        <Space wrap>
-                          <Button
-                            icon={<Play size={14} />}
-                            loading={runningEssayId === currentItem.id}
-                            disabled={!activeEssayValue.trim()}
-                            onClick={() =>
-                              runEssayMutation.mutate({
-                                questionId: currentItem.id,
-                                code: activeEssayValue,
-                                customInput: customInputs[currentItem.id] ?? '',
-                              })
-                            }
-                          >
-                            Chạy thử (Run &amp; Debug)
-                          </Button>
-                        </Space>
-                      </>
-                    ) : null}
-
-                    {activeEssayRun ? (
-                      <Alert
-                        type={activeEssayRun.status === 'executed' ? 'success' : 'error'}
-                        showIcon
-                        title={
-                          activeEssayRun.status === 'executed'
-                            ? `Đã chạy thử xong (${activeEssayRun.durationMs}ms)`
-                            : `Lỗi chạy thử (${activeEssayRun.durationMs}ms)`
-                        }
-                        description={
-                          <Space orientation="vertical" size={6} style={{ width: '100%' }}>
-                            {activeEssayRun.error ? (
-                              <Typography.Text type="danger">{activeEssayRun.error}</Typography.Text>
-                            ) : null}
-                            <pre className={styles.sampleOutput}>
-                              {activeEssayRun.stdout.trim()
-                                ? activeEssayRun.stdout
-                                : '(Không có dữ liệu print ra màn hình)'}
-                            </pre>
-                          </Space>
-                        }
-                      />
-                    ) : null}
-
-                    {activeEssayGrade ? (
-                      <Alert
-                        type={
-                          activeEssayGrade.status === 'passed' || activeEssayGrade.status === 'submitted'
-                            ? 'success'
-                            : 'warning'
-                        }
-                        showIcon
-                        title={`Kết quả nộp bài câu ${globalIndex + 1}: ${activeEssayGrade.message}`}
-                      />
-                    ) : null}
-                  </Space>
+                  <PracticeEssayQuestionBlock
+                    classroomId={classroomId}
+                    practiceSetId={practiceSet.id}
+                    questionId={currentItem.id}
+                    sourceProblemId={currentItem.sourceProblemId}
+                    legacySlug={currentItem.legacySlug}
+                    legacyLoading={Boolean(legacyState?.loading)}
+                    promptMd={activeEssayPrompt}
+                    starterCode={activeEssayStarter}
+                    fallbackValue={activeEssayValue}
+                    customInput={customInputs[currentItem.id] ?? ''}
+                    readOnly={Boolean(gradeResult)}
+                    running={runningEssayId === currentItem.id}
+                    runResult={activeEssayRun}
+                    gradeResult={activeEssayGrade}
+                    questionNumber={globalIndex + 1}
+                    themeMode={mode}
+                    onFallbackChange={updateEssayDraft}
+                    onLiveCodeSync={syncLiveEssayDraft}
+                    registerCodeGetter={registerCodeGetter}
+                    onCustomInputChange={handleCustomInputChange}
+                    onRunEssay={handleRunEssay}
+                    onCopySuccess={handleCopySuccess}
+                  />
                 )}
 
                 {isVeryLastQuestion ? (

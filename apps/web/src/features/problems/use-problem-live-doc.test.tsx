@@ -469,3 +469,56 @@ describe('loadRoomDoc khi seed code mẫu', () => {
     expect(b.getText('code').toString()).toBe(STARTER);
   });
 });
+
+describe('useProblemLiveDoc cho câu tự luận độc lập (không có problemId)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.localStorage.clear();
+    fakeChannel.handlers.clear();
+    fakeChannel.subscribed = false;
+    fakeChannel.names = [];
+    fakeChannel.send.mockClear();
+    loginAs(STUDENT);
+    apiRequestMock.mockReset();
+    apiRequestMock.mockImplementation(async (path) => {
+      if (path === '/auth/me') return { success: true, data: me };
+      if (path === '/classrooms/c1') return { success: true, data: { ownerId: 't1', memberStatus: 'active' } };
+      throw new Error(`unexpected ${path}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('vào phòng realtime riêng và lưu bản nháp vào localStorage mà không gọi API drafts', async () => {
+    window.localStorage.setItem('practice-draft:set1:q1', 'print("old")');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () =>
+        useProblemLiveDoc({
+          classroomId: 'c1',
+          slug: 'q1',
+          starterCode: STARTER,
+          enabled: true,
+          roomChannel: 'classroom-practice-room:c1:set1:q1',
+          localDraftKey: 'practice-draft:set1:q1',
+        }),
+      { wrapper },
+    );
+
+    await advance(0);
+    expect(result.current.ready).toBe(true);
+    expect(result.current.connected).toBe(true);
+    expect(result.current.codeText).toBe('print("old")');
+    expect(fakeChannel.names).toContain('classroom-practice-room:c1:set1:q1');
+
+    act(() => result.current.setCode('print("updated")'));
+    await advance(0);
+    expect(window.localStorage.getItem('practice-draft:set1:q1')).toBe('print("updated")');
+    expect(fakeChannel.send).toHaveBeenCalledWith(expect.objectContaining({ event: 'yjs-update' }));
+  });
+});

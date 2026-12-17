@@ -119,6 +119,8 @@ export function useProblemLiveDoc({
   starterCode,
   editable,
   enabled,
+  roomChannel,
+  localDraftKey,
 }: {
   classroomId?: string | undefined;
   problemId?: string | undefined;
@@ -126,8 +128,12 @@ export function useProblemLiveDoc({
   starterCode: string;
   editable?: boolean | undefined;
   enabled: boolean;
+  roomChannel?: string | undefined;
+  localDraftKey?: string | undefined;
 }) {
-  const inClassroom = enabled && Boolean(classroomId) && Boolean(problemId);
+  const resolvedChannel = roomChannel ?? (classroomId && problemId ? liveRoomChannel(classroomId, problemId) : null);
+  const hasServerDraft = Boolean(problemId);
+  const inClassroom = enabled && Boolean(classroomId) && Boolean(resolvedChannel);
   const [tabId] = useState(createLiveTabId);
 
   const [connected, setConnected] = useState(false);
@@ -166,9 +172,14 @@ export function useProblemLiveDoc({
   // Ai mở bài trong lớp cũng được sửa phòng chung.
   const canEdit = active;
 
-  const draftSync = useProblemDraftSync({ classroomId, problemId, studentId: currentUserId, enabled: active });
+  const draftSync = useProblemDraftSync({
+    classroomId,
+    problemId,
+    studentId: currentUserId,
+    enabled: active && hasServerDraft,
+  });
   const { initialDraft, scheduleSave } = draftSync;
-  const draftLoaded = initialDraft !== undefined;
+  const draftLoaded = hasServerDraft ? initialDraft !== undefined : true;
   // Y.Doc của phòng được khởi tạo ngay trong lượt effect đầu tiên sau khi bản nháp về (cùng lượt với effect
   // cập nhật tùy chọn của editor), nên cờ này suy ra trực tiếp; trước đó editor chỉ đọc và chưa vào kênh realtime.
   const ready = active && draftLoaded;
@@ -180,6 +191,7 @@ export function useProblemLiveDoc({
   // Đọc qua ref để đổi code mẫu (vd. tải lại đề) không dựng lại Y.Doc từ bản nháp cũ rồi lưu đè bài đang làm.
   const starterCodeRef = useRef(starterCode);
   const slugRef = useRef(slug);
+  const localDraftKeyRef = useRef(localDraftKey);
 
   useEffect(() => {
     isTeacherRef.current = isTeacher;
@@ -188,12 +200,13 @@ export function useProblemLiveDoc({
     initialDraftRef.current = initialDraft;
     starterCodeRef.current = starterCode;
     slugRef.current = slug;
-  }, [canEdit, currentUser, initialDraft, isTeacher, slug, starterCode]);
+    localDraftKeyRef.current = localDraftKey;
+  }, [canEdit, currentUser, initialDraft, isTeacher, localDraftKey, slug, starterCode]);
 
   // Khởi tạo Y.Doc cho phòng hiện tại sau khi đã nạp xong bản nháp server, để không sửa gì trước khi có nội dung gốc.
   // Effect khai báo sau effect đồng bộ ref nên initialDraftRef đã là bản nháp của phòng này.
   useEffect(() => {
-    if (!active || !problemId || !currentUserId || !draftLoaded) {
+    if (!active || !resolvedChannel || !currentUserId || !draftLoaded) {
       unbindRef.current?.();
       unbindRef.current = null;
       ydocRef.current?.destroy();
@@ -205,7 +218,8 @@ export function useProblemLiveDoc({
     const yText = ydoc.getText('code');
 
     ydoc.on('update', (update, origin) => {
-      setCodeText(yText.toString());
+      const nextText = yText.toString();
+      setCodeText(nextText);
 
       const isLocal = origin === YJS_LOCAL_ORIGIN || origin === LOCAL_REPLACE_ORIGIN;
       if (!isLocal && !REMOTE_ORIGINS.has(origin)) return;
@@ -219,18 +233,21 @@ export function useProblemLiveDoc({
           payload: { senderId: user.id, senderTabId: tabId, update: uint8ToBase64(update) },
         });
       }
-      // Lưu cả sửa đổi từ xa: mỗi người có bản nháp riêng, nên phần người khác sửa giúp phải vào bản nháp của mình.
-      // Nạp bản nháp / seed code mẫu không thuộc hai nhánh trên nên mở phòng không kích hoạt lưu.
-      scheduleSave(yText.toString(), uint8ToBase64(Y.encodeStateAsUpdate(ydoc)));
+      if (hasServerDraft) {
+        // Lưu cả sửa đổi từ xa: mỗi người có bản nháp riêng, nên phần người khác sửa giúp phải vào bản nháp của mình.
+        // Nạp bản nháp / seed code mẫu không thuộc hai nhánh trên nên mở phòng không kích hoạt lưu.
+        scheduleSave(nextText, uint8ToBase64(Y.encodeStateAsUpdate(ydoc)));
+      } else if (localDraftKeyRef.current && typeof window !== 'undefined') {
+        window.localStorage.setItem(localDraftKeyRef.current, nextText);
+      }
     });
 
-    const draft = initialDraftRef.current ?? null;
+    const draft = hasServerDraft ? (initialDraftRef.current ?? null) : null;
     let legacyCode: string | null = null;
-    if (!draft && !isStaffUser(currentUserRef.current)) {
-      // Di trú bài làm cũ trong localStorage của học sinh sang bản nháp server. Giữ nguyên key vì trang
-      // làm bài ngoài lớp cũng dùng nó; chỉ chạy khi chưa có bản nháp server nên sau lần lưu đầu không lặp lại.
-      // Bỏ qua giáo viên/quản trị: localStorage của họ có thể là lời giải mẫu, đưa vào phòng chung là lộ cho học sinh.
-      legacyCode = window.localStorage.getItem(`problem-draft:${slugRef.current}`);
+    if (!draft && typeof window !== 'undefined' && (localDraftKeyRef.current || !isStaffUser(currentUserRef.current))) {
+      // Di trú bài làm cũ trong localStorage của học sinh sang bản nháp server hoặc giữ nháp cục bộ cho câu tự luận độc lập.
+      const draftKey = localDraftKeyRef.current ?? `problem-draft:${slugRef.current}`;
+      legacyCode = window.localStorage.getItem(draftKey);
     }
     loadRoomDoc(ydoc, draft, starterCodeRef.current, legacyCode);
 
@@ -247,14 +264,14 @@ export function useProblemLiveDoc({
       ydoc.destroy();
       if (ydocRef.current === ydoc) ydocRef.current = null;
     };
-  }, [active, currentUserId, draftLoaded, problemId, scheduleSave, tabId]);
+  }, [active, currentUserId, draftLoaded, hasServerDraft, resolvedChannel, scheduleSave, tabId]);
 
   // Kết nối kênh Supabase Realtime Broadcast + Presence của phòng chung, chỉ sau khi Y.Doc đã khởi tạo
   // để cập nhật/yêu cầu đồng bộ của người khác không bị bỏ qua hay áp lên doc rỗng.
   useEffect(() => {
-    if (!ready || !classroomId || !problemId || !currentUser) return;
+    if (!ready || !classroomId || !resolvedChannel || !currentUser) return;
     const supabase = getSupabaseBrowser();
-    const channel = supabase.channel(liveRoomChannel(classroomId, problemId), {
+    const channel = supabase.channel(resolvedChannel, {
       config: { presence: { key: `${currentUser.id}:${tabId}` } },
     });
     channelRef.current = channel;
@@ -381,7 +398,7 @@ export function useProblemLiveDoc({
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [classroomId, currentUser, problemId, ready, tabId]);
+  }, [classroomId, currentUser, ready, resolvedChannel, tabId]);
 
   useEffect(() => {
     if (!connected || !channelRef.current || !currentUser) return;
