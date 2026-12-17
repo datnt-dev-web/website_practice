@@ -131,8 +131,22 @@ try {
 
     const linkedQuestions = [];
     const linkedProblemIds = [];
+    const activeSlugs = rawDataset.questions.map((question) => question.judgeSpec?.slug).filter(Boolean);
     let createdProblems = 0;
     let updatedProblems = 0;
+
+    if (cli.update && activeSlugs.length > 0) {
+      await client.query(
+        `DELETE FROM problem_classrooms pc
+         USING problems p
+         WHERE pc.problem_id = p.id
+           AND pc.classroom_id = $1
+           AND pc.topic_id = $2
+           AND p.slug LIKE 'tin11-bai-%'
+           AND NOT (p.slug = ANY($3::text[]))`,
+        [classroom.id, topicId, activeSlugs],
+      );
+    }
 
     for (const question of rawDataset.questions) {
       const spec = question.judgeSpec;

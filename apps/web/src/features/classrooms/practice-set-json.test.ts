@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { parsePracticeSetImportJson, serializePracticeSetExportJson } from './practice-set-json';
 
 describe('practice-set-json', () => {
-  it('nhập thành công bộ 12 bài Tin học 11 từ tệp JSON mẫu', () => {
+  it('nhập thành công bộ 20 bài Tin học 11 từ tệp JSON mẫu', () => {
     const raw = readFileSync(resolve(process.cwd(), 'infra/data/de-on-tap-python-tin11.json'), 'utf8');
     const parsed = parsePracticeSetImportJson(raw, new Set());
 
     expect(parsed.title).toBe('Ôn tập Python - Tin học 11 (Phiếu luyện tập)');
-    expect(parsed.questions).toHaveLength(12);
+    expect(parsed.questions).toHaveLength(20);
     expect(parsed.questions.every((q) => q.type === 'essay')).toBe(true);
     expect(parsed.questions[0]?.id).not.toBe('11111111-1111-4111-8111-000000000001');
   });
