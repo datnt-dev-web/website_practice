@@ -116,7 +116,7 @@ describe('TeacherProblemManager bộ lọc', () => {
     });
   });
 
-  it('cho phép chọn chủ đề từ dropdown và thêm chủ đề mới dùng chung giữa bộ lọc và tạo bài tập', async () => {
+  it('bộ lọc chỉ cho chọn chủ đề hiện có, chỉ màn tạo bài tập mới cho phép thêm chủ đề mới', async () => {
     apiRequestMock.mockImplementation(async (path: string) => {
       if (path.startsWith('/problems/topics')) {
         return { success: true, data: ['Sắp xếp', 'Tìm kiếm'] };
@@ -125,6 +125,7 @@ describe('TeacherProblemManager bộ lọc', () => {
     });
 
     const onChangeFilter = vi.fn();
+    const onChangeStudio = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
@@ -135,7 +136,7 @@ describe('TeacherProblemManager bộ lọc', () => {
     render(
       <div>
         <ProblemTopicSelect value="" onChange={onChangeFilter} mineOnly ariaLabel="Bộ lọc chủ đề" />
-        <ProblemTopicSelect value="Sắp xếp" onChange={vi.fn()} ariaLabel="Chủ đề tạo bài" />
+        <ProblemTopicSelect value="Sắp xếp" onChange={onChangeStudio} allowCreate ariaLabel="Chủ đề tạo bài" />
       </div>,
       { wrapper },
     );
@@ -144,15 +145,16 @@ describe('TeacherProblemManager bộ lọc', () => {
     fireEvent.mouseDown(filterCombobox);
 
     expect(await screen.findByRole('option', { name: 'Sắp xếp' })).toBeTruthy();
+    expect(screen.queryByLabelText('Tên chủ đề mới')).toBeNull();
+
+    const studioCombobox = screen.getByLabelText('Chủ đề tạo bài');
+    fireEvent.mouseDown(studioCombobox);
+
     const newTopicInput = await screen.findByLabelText('Tên chủ đề mới');
     fireEvent.change(newTopicInput, { target: { value: 'Đệ quy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Thêm' }));
 
-    expect(onChangeFilter).toHaveBeenCalledWith('Đệ quy');
+    expect(onChangeStudio).toHaveBeenCalledWith('Đệ quy');
     expect(window.localStorage.getItem('problem-custom-topics')).toContain('Đệ quy');
-
-    const studioCombobox = screen.getByLabelText('Chủ đề tạo bài');
-    fireEvent.mouseDown(studioCombobox);
-    expect(await screen.findByRole('option', { name: 'Đệ quy' })).toBeTruthy();
   });
 });

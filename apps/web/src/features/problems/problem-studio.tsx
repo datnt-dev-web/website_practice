@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Form, Input, InputNumber, Popconfirm, Result, Select, Skeleton, Space, Tabs, Tag, Upload } from 'antd';
 import { Download, Plus, Upload as UploadIcon } from 'lucide-react';
 import { problemDraftSchema, type Classroom, type ClassroomTopicOverview, type ProblemDetail, type ProblemDraft, type ProblemSummary, type UserSummary } from '@starter/shared';
@@ -83,6 +83,7 @@ export function ProblemStudio({
   initialTopicId?: string | undefined;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { message } = App.useApp();
   const { celebrate } = useMascotActions();
   const enabled = supabaseConfigured && Boolean(process.env.NEXT_PUBLIC_API_URL);
@@ -162,6 +163,7 @@ export function ProblemStudio({
         : await apiRequest<ProblemSummary>('/problems', { method: 'POST', body: snapshot });
       setVersion(response.data.currentVersion);
       if (JSON.stringify(latestDraft.current) === snapshot) setDirty(false);
+      void queryClient.invalidateQueries({ queryKey: ['problem-topics'] });
       if (!id) router.replace(`/teacher/problems/${response.data.id}`);
       void message.success('Đã lưu bản nháp');
       if (!dirty) celebrate('Đã lưu bản nháp bài tập!');
@@ -170,7 +172,7 @@ export function ProblemStudio({
       void message.error(error instanceof ApiRequestError && error.status === 409 ? 'Bài đã được sửa ở nơi khác. Tải lại trước khi ghi tiếp.' : error instanceof Error ? error.message : 'Không lưu được bài.');
       return null;
     } finally { setBusy(false); }
-  }, [busy, celebrate, dirty, draft, id, message, primaryClassroomId, primaryTopics.data, router, version]);
+  }, [busy, celebrate, dirty, draft, id, message, primaryClassroomId, primaryTopics.data, queryClient, router, version]);
 
   useEffect(() => {
     if (!id || !initialized.current || !dirty || busy || !problemDraftSchema.safeParse(draft).success) return;
@@ -282,6 +284,7 @@ export function ProblemStudio({
               <ProblemTopicSelect
                 value={draft.topic}
                 onChange={(nextTopic) => change({ topic: nextTopic })}
+                allowCreate
                 allowClear={false}
                 placeholder="Chọn hoặc thêm chủ đề"
                 ariaLabel="Chủ đề"

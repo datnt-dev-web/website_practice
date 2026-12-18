@@ -55,8 +55,9 @@ export function ProblemTopicSelect({
   mineOnly = false,
   classroomId,
   unassignedClassroom = false,
+  allowCreate = false,
   allowClear = true,
-  placeholder = 'Chọn hoặc thêm chủ đề',
+  placeholder = allowCreate ? 'Chọn hoặc thêm chủ đề' : 'Lọc theo chủ đề',
   ariaLabel = 'Chủ đề bài tập',
   width = '100%',
 }: {
@@ -65,6 +66,7 @@ export function ProblemTopicSelect({
   mineOnly?: boolean;
   classroomId?: string | undefined;
   unassignedClassroom?: boolean;
+  allowCreate?: boolean;
   allowClear?: boolean;
   placeholder?: string;
   ariaLabel?: string;
@@ -104,10 +106,12 @@ export function ProblemTopicSelect({
   });
 
   const allTopics = useMemo(() => {
-    const merged = [...(topicsQuery.data ?? []), ...customTopics];
+    const merged = allowCreate
+      ? [...(topicsQuery.data ?? []), ...customTopics]
+      : [...(topicsQuery.data ?? [])];
     if (value.trim()) merged.push(value.trim());
     return normalizeTopicList(merged);
-  }, [customTopics, topicsQuery.data, value]);
+  }, [allowCreate, customTopics, topicsQuery.data, value]);
 
   const options = useMemo(
     () => allTopics.map((topic) => ({ value: topic, label: topic })),
@@ -138,7 +142,7 @@ export function ProblemTopicSelect({
   };
 
   const trimmedSearch = searchValue.trim().slice(0, 80);
-  const canQuickAddFromSearch = Boolean(trimmedSearch) && !findExistingTopic(trimmedSearch);
+  const canQuickAddFromSearch = allowCreate && Boolean(trimmedSearch) && !findExistingTopic(trimmedSearch);
   const normalizedValue = value.trim();
 
   return (
@@ -153,6 +157,8 @@ export function ProblemTopicSelect({
       onSearch={setSearchValue}
       placeholder={placeholder}
       aria-label={ariaLabel}
+      popupMatchSelectWidth={false}
+      styles={{ popup: { root: { minWidth: 240 } } }}
       style={{ width }}
       options={options}
       filterOption={(input, option) =>
@@ -181,56 +187,59 @@ export function ProblemTopicSelect({
         setSearchValue('');
         onChange(typeof nextValue === 'string' ? nextValue.trim() : '');
       }}
-      popupRender={(menu) => (
-        <div>
-          {menu}
-          {canQuickAddFromSearch && options.some((option) =>
-            option.label.toLocaleLowerCase('vi').includes(trimmedSearch.toLocaleLowerCase('vi')),
-          ) ? (
-            <div style={{ padding: '4px 8px 0' }}>
-              <Button
-                type="dashed"
+      popupRender={(menu) => {
+        if (!allowCreate) return menu;
+        return (
+          <div>
+            {menu}
+            {canQuickAddFromSearch && options.some((option) =>
+              option.label.toLocaleLowerCase('vi').includes(trimmedSearch.toLocaleLowerCase('vi')),
+            ) ? (
+              <div style={{ padding: '4px 8px 0' }}>
+                <Button
+                  type="dashed"
+                  size="small"
+                  block
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => addAndSelectTopic(trimmedSearch)}
+                >
+                  + Thêm chủ đề &ldquo;{trimmedSearch}&rdquo;
+                </Button>
+              </div>
+            ) : null}
+            <Divider style={{ margin: '6px 0' }} />
+            <div
+              onMouseDown={(event) => event.stopPropagation()}
+              style={{ display: 'flex', gap: 8, padding: '0 8px 6px' }}
+            >
+              <Input
                 size="small"
-                block
+                maxLength={80}
+                value={newTopicInput}
+                placeholder="Nhập chủ đề mới..."
+                aria-label="Tên chủ đề mới"
+                onChange={(event) => setNewTopicInput(event.target.value)}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addAndSelectTopic(newTopicInput);
+                  }
+                }}
+              />
+              <Button
+                size="small"
+                type="primary"
+                disabled={!newTopicInput.trim()}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => addAndSelectTopic(trimmedSearch)}
+                onClick={() => addAndSelectTopic(newTopicInput)}
               >
-                + Thêm chủ đề &ldquo;{trimmedSearch}&rdquo;
+                Thêm
               </Button>
             </div>
-          ) : null}
-          <Divider style={{ margin: '6px 0' }} />
-          <div
-            onMouseDown={(event) => event.stopPropagation()}
-            style={{ display: 'flex', gap: 8, padding: '0 8px 6px' }}
-          >
-            <Input
-              size="small"
-              maxLength={80}
-              value={newTopicInput}
-              placeholder="Nhập chủ đề mới..."
-              aria-label="Tên chủ đề mới"
-              onChange={(event) => setNewTopicInput(event.target.value)}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  addAndSelectTopic(newTopicInput);
-                }
-              }}
-            />
-            <Button
-              size="small"
-              type="primary"
-              disabled={!newTopicInput.trim()}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => addAndSelectTopic(newTopicInput)}
-            >
-              Thêm
-            </Button>
           </div>
-        </div>
-      )}
+        );
+      }}
     />
   );
 }
