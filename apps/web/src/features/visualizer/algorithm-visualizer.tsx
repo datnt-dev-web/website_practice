@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Form, Input, Modal, Popconfirm, Select, Skeleton, Space, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Card, Empty, Form, Input, Modal, Popconfirm, Select, Skeleton, Space, Table, Tabs, Tag, Typography, Upload } from 'antd';
 import { Pencil, Play, Plus, RotateCw, Save, Trash2, Upload as UploadIcon } from 'lucide-react';
 import {
   algorithmInputSchema,
@@ -331,62 +331,110 @@ export function AlgorithmVisualizer() {
                       }
                     />
                   ) : (
-                    <div className={styles.grid}>
-                      {items.map((item) => {
-                        const active = item.id === effectiveSelectedId;
-                        return (
-                          <div
-                            key={item.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`${styles.itemCard} ${active ? styles.itemCardActive : ''}`}
-                            onClick={() => { setSelectedId(item.id); setRunNonce((n) => n + 1); }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                setSelectedId(item.id);
-                                setRunNonce((n) => n + 1);
-                              }
-                            }}
-                          >
-                            <div className={styles.itemHead}>
-                              <h3 className={styles.itemTitle}>{item.title}</h3>
-                              {item.topic && <Tag color="blue">{item.topic}</Tag>}
-                            </div>
-                            {item.description && <p className={styles.itemDesc}>{item.description}</p>}
-                            <div className={styles.itemFoot}>
-                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{item.fileName}</Typography.Text>
-                              {isAdmin && (
-                                <Space size={4} onClick={(event) => event.stopPropagation()}>
-                                  <Button
-                                    size="small"
-                                    icon={<Pencil size={13} />}
-                                    aria-label={`Sửa ${item.title}`}
-                                    onClick={() => void openEdit(item.id)}
-                                  >
-                                    Sửa
-                                  </Button>
-                                  <Popconfirm
-                                    title={`Xóa thuật toán "${item.title}"?`}
-                                    onConfirm={() => deleteMutation.mutate(item.id)}
-                                  >
+                    <Table<AlgorithmSummary>
+                      rowKey="id"
+                      size="small"
+                      dataSource={items}
+                      pagination={false}
+                      scroll={{ x: 780 }}
+                      rowClassName={(item) =>
+                        item.id === effectiveSelectedId ? (styles.tableRowActive ?? '') : (styles.tableRow ?? '')
+                      }
+                      onRow={(item) => ({
+                        onClick: () => {
+                          setSelectedId(item.id);
+                          setRunNonce((n) => n + 1);
+                        },
+                      })}
+                      columns={[
+                        {
+                          title: '#',
+                          width: 48,
+                          align: 'center',
+                          render: (_value, _item, index) => index + 1,
+                        },
+                        {
+                          title: 'Thuật toán',
+                          dataIndex: 'title',
+                          width: 260,
+                          ellipsis: true,
+                          render: (title: string, item) => (
+                            <Typography.Text strong={item.id === effectiveSelectedId}>{title}</Typography.Text>
+                          ),
+                        },
+                        {
+                          title: 'Chủ đề',
+                          dataIndex: 'topic',
+                          width: 115,
+                          render: (val: string) => (val ? <Tag color="blue">{val}</Tag> : <Typography.Text type="secondary">—</Typography.Text>),
+                        },
+                        {
+                          title: 'Mô tả',
+                          dataIndex: 'description',
+                          ellipsis: true,
+                          render: (val: string) => (
+                            <Typography.Text type="secondary">{val || '—'}</Typography.Text>
+                          ),
+                        },
+                        {
+                          title: 'Tệp',
+                          dataIndex: 'fileName',
+                          width: 160,
+                          ellipsis: true,
+                          render: (val: string) => (
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{val}</Typography.Text>
+                          ),
+                        },
+                        {
+                          title: 'Thao tác',
+                          width: isAdmin ? 215 : 95,
+                          align: 'right',
+                          render: (_value, item) => {
+                            const active = item.id === effectiveSelectedId;
+                            return (
+                              <Space size={4} onClick={(event) => event.stopPropagation()}>
+                                <Button
+                                  size="small"
+                                  type={active ? 'primary' : 'default'}
+                                  icon={<Play size={13} />}
+                                  aria-label={`Chạy ${item.title}`}
+                                  onClick={() => {
+                                    setSelectedId(item.id);
+                                    setRunNonce((n) => n + 1);
+                                  }}
+                                >
+                                  Xem
+                                </Button>
+                                {isAdmin ? (
+                                  <>
                                     <Button
                                       size="small"
-                                      danger
-                                      icon={<Trash2 size={13} />}
-                                      loading={deleteMutation.isPending}
-                                      aria-label={`Xóa ${item.title}`}
+                                      icon={<Pencil size={13} />}
+                                      aria-label={`Sửa ${item.title}`}
+                                      onClick={() => void openEdit(item.id)}
                                     >
-                                      Xóa
+                                      Sửa
                                     </Button>
-                                  </Popconfirm>
-                                </Space>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                                    <Popconfirm
+                                      title={`Xóa thuật toán "${item.title}"?`}
+                                      onConfirm={() => deleteMutation.mutate(item.id)}
+                                    >
+                                      <Button
+                                        size="small"
+                                        danger
+                                        icon={<Trash2 size={13} />}
+                                        loading={deleteMutation.isPending}
+                                        aria-label={`Xóa ${item.title}`}
+                                      />
+                                    </Popconfirm>
+                                  </>
+                                ) : null}
+                              </Space>
+                            );
+                          },
+                        },
+                      ]}
+                    />
                   )}
                 </Card>
 
