@@ -221,10 +221,13 @@ export class SequelizeProblemRepository implements ProblemRepository {
             : { topic: { [Op.iLike]: `%${query.topic}%` } },
         );
       } else {
-        filters.push({ topic: query.topic });
+        filters.push({ topic: { [Op.iLike]: `%${query.topic}%` } });
       }
     }
     if (query.difficulty) filters.push({ difficulty: query.difficulty });
+    if (query.status && (query.mine === 'true' || isAdmin)) {
+      filters.push({ status: query.status });
+    }
     const orderClause = resolveOrderClause(query);
     const { rows, count } = await ProblemModel.findAndCountAll({
       where: { [Op.and]: filters },

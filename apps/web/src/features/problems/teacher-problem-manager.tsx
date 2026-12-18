@@ -36,10 +36,15 @@ import {
 import { PageHeader } from '@starter/ui';
 import { supabaseConfigured } from '../../lib/supabase/config';
 import { apiRequest } from '../../services/api';
+import {
+  buildProblemQueryParams,
+  createEmptyProblemFilters,
+  PROBLEM_DIFFICULTY_NAMES,
+  PROBLEM_STATUS_NAMES,
+  ProblemFilterBar,
+  type ProblemFilterState,
+} from './problem-filter-bar';
 import styles from '../classrooms/classrooms-panel.module.css';
-
-const difficultyNames = { easy: 'Dễ', medium: 'Trung bình', hard: 'Nâng cao' };
-const statusNames = { draft: 'Bản nháp', published: 'Đã xuất bản', archived: 'Đã lưu trữ' };
 
 type TopicModalState = { type: 'create' } | { type: 'edit'; topic: ClassroomTopic } | null;
 
@@ -185,13 +190,14 @@ export function TeacherProblemManager() {
   const selectedClassroomId = searchParams.get('classroomId') ?? undefined;
   const selectedTopicParam = searchParams.get('topicId') ?? '';
 
-  const [search, setSearch] = useState('');
-  const [difficulty, setDifficulty] = useState('');
-  const [pageNumber, setPageNumber] = useState(1);
+  const [classroomFilters, setClassroomFilters] = useState<ProblemFilterState>(createEmptyProblemFilters);
+  const [unassignedFilters, setUnassignedFilters] = useState<ProblemFilterState>(createEmptyProblemFilters);
+  const [allMineFilters, setAllMineFilters] = useState<ProblemFilterState>(createEmptyProblemFilters);
   const [topicModal, setTopicModal] = useState<TopicModalState>(null);
   const [assignExistingOpen, setAssignExistingOpen] = useState(false);
   const [targetAssignTopicId, setTargetAssignTopicId] = useState<string | null>(null);
   const [existingSearch, setExistingSearch] = useState('');
+  const [existingDifficulty, setExistingDifficulty] = useState('');
   const [quickAssignProblem, setQuickAssignProblem] = useState<ProblemSummary | null>(null);
   const [overviewTab, setOverviewTab] = useState('unassigned');
 
@@ -219,13 +225,11 @@ export function TeacherProblemManager() {
     queryFn: () => apiRequest<ClassroomTopicOverview>(`/classrooms/${selectedClassroomId}/topics`),
   });
 
-  const classroomProblemParams = new URLSearchParams();
-  classroomProblemParams.set('mine', 'true');
-  if (selectedClassroomId) classroomProblemParams.set('classroomId', selectedClassroomId);
-  if (selectedTopicParam) classroomProblemParams.set('topicId', selectedTopicParam);
-  if (search) classroomProblemParams.set('search', search);
-  if (difficulty) classroomProblemParams.set('difficulty', difficulty);
-  if (pageNumber > 1) classroomProblemParams.set('page', String(pageNumber));
+  const classroomProblemParams = buildProblemQueryParams(classroomFilters, {
+    mine: 'true',
+    classroomId: selectedClassroomId,
+    topicId: selectedTopicParam || undefined,
+  });
 
   const classroomProblems = useQuery({
     queryKey: ['problems', 'teacher-class', classroomProblemParams.toString()],
@@ -233,21 +237,34 @@ export function TeacherProblemManager() {
     queryFn: () => apiRequest<ProblemPage>(`/problems?${classroomProblemParams.toString()}`),
   });
 
-  const unassignedParams = new URLSearchParams({ mine: 'true', unassignedClassroom: 'true', pageSize: '20' });
+  const unassignedParams = buildProblemQueryParams(unassignedFilters, {
+    mine: 'true',
+    unassignedClassroom: 'true',
+    pageSize: '12',
+  });
   const unassignedProblems = useQuery({
     queryKey: ['problems', 'teacher-unassigned', unassignedParams.toString()],
     enabled: enabled && Boolean(canTeach) && !selectedClassroomId,
     queryFn: () => apiRequest<ProblemPage>(`/problems?${unassignedParams.toString()}`),
   });
 
-  const allMineParams = new URLSearchParams({ mine: 'true', pageSize: '50' });
-  if (assignExistingOpen && existingSearch.trim()) {
-    allMineParams.set('search', existingSearch.trim());
-  }
+  const allMineParams = buildProblemQueryParams(allMineFilters, {
+    mine: 'true',
+    pageSize: '12',
+  });
   const allMineProblems = useQuery({
     queryKey: ['problems', 'teacher-all', allMineParams.toString()],
-    enabled: enabled && Boolean(canTeach) && (!selectedClassroomId || assignExistingOpen),
+    enabled: enabled && Boolean(canTeach) && !selectedClassroomId,
     queryFn: () => apiRequest<ProblemPage>(`/problems?${allMineParams.toString()}`),
+  });
+
+  const modalMineParams = new URLSearchParams({ mine: 'true', pageSize: '50' });
+  if (existingSearch.trim()) modalMineParams.set('search', existingSearch.trim());
+  if (existingDifficulty) modalMineParams.set('difficulty', existingDifficulty);
+  const modalMineProblems = useQuery({
+    queryKey: ['problems', 'teacher-modal', modalMineParams.toString()],
+    enabled: enabled && Boolean(canTeach) && Boolean(selectedClassroomId) && assignExistingOpen,
+    queryFn: () => apiRequest<ProblemPage>(`/problems?${modalMineParams.toString()}`),
   });
 
   async function invalidateClassroomProblems(classroomId?: string) {
@@ -332,7 +349,7 @@ export function TeacherProblemManager() {
 
   function selectTopicFilter(nextTopicId: string) {
     if (!selectedClassroomId) return;
-    setPageNumber(1);
+    setClassroomFilters((prev) => ({ ...prev, page: 1 }));
     const next = new URLSearchParams({ classroomId: selectedClassroomId });
     if (nextTopicId) next.set('topicId', nextTopicId);
     router.replace(`/teacher/problems?${next.toString()}`);
@@ -421,100 +438,134 @@ export function TeacherProblemManager() {
                 key: 'unassigned',
                 label: `Kho bài chưa gán lớp (${unassignedProblems.data?.data.total ?? 0})`,
                 children: (
-                  <Table<ProblemSummary>
-                    rowKey="id"
-                    dataSource={unassignedProblems.data?.data.items ?? []}
-                    loading={unassignedProblems.isLoading}
-                    pagination={false}
-                    scroll={{ x: 680 }}
-                    locale={{ emptyText: <Empty description="Không có bài tập nào chưa gán lớp." /> }}
-                    columns={[
-                      {
-                        title: 'Bài tập',
-                        render: (_v, item) => (
-                          <Space orientation="vertical" size={0}>
-                            <Link href={`/teacher/problems/${item.id}`}>
-                              <strong>{item.title}</strong>
-                            </Link>
-                            <span style={{ color: 'var(--school-muted)', fontSize: 12 }}>{item.slug}</span>
-                          </Space>
-                        ),
-                      },
-                      {
-                        title: 'Độ khó',
-                        dataIndex: 'difficulty',
-                        render: (value: ProblemSummary['difficulty']) => (
-                          <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>
-                            {difficultyNames[value]}
-                          </Tag>
-                        ),
-                      },
-                      {
-                        title: 'Trạng thái',
-                        dataIndex: 'status',
-                        render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag>,
-                      },
-                      {
-                        title: 'Thao tác',
-                        render: (_v, item) => (
-                          <Space size="small">
-                            {manageableClassrooms.length > 0 && (
-                              <Button size="small" onClick={() => setQuickAssignProblem(item)}>
-                                Gán vào lớp
-                              </Button>
-                            )}
-                            <Link href={`/teacher/problems/${item.id}`}>Chỉnh sửa →</Link>
-                          </Space>
-                        ),
-                      },
-                    ]}
-                  />
+                  <>
+                    <ProblemFilterBar
+                      value={unassignedFilters}
+                      onChange={setUnassignedFilters}
+                      includeArchivedStatus={false}
+                      searchAriaLabel="Tìm bài chưa gán lớp"
+                    />
+                    <Table<ProblemSummary>
+                      rowKey="id"
+                      dataSource={unassignedProblems.data?.data.items ?? []}
+                      loading={unassignedProblems.isLoading}
+                      pagination={false}
+                      scroll={{ x: 680 }}
+                      locale={{ emptyText: <Empty description="Không có bài tập nào chưa gán lớp phù hợp." /> }}
+                      columns={[
+                        {
+                          title: 'Bài tập',
+                          render: (_v, item) => (
+                            <Space orientation="vertical" size={0}>
+                              <Link href={`/teacher/problems/${item.id}`}>
+                                <strong>{item.title}</strong>
+                              </Link>
+                              <span style={{ color: 'var(--school-muted)', fontSize: 12 }}>{item.slug}</span>
+                            </Space>
+                          ),
+                        },
+                        { title: 'Chủ đề gốc', dataIndex: 'topic' },
+                        {
+                          title: 'Độ khó',
+                          dataIndex: 'difficulty',
+                          render: (value: ProblemSummary['difficulty']) => (
+                            <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>
+                              {PROBLEM_DIFFICULTY_NAMES[value]}
+                            </Tag>
+                          ),
+                        },
+                        {
+                          title: 'Trạng thái',
+                          dataIndex: 'status',
+                          render: (value: ProblemSummary['status']) => <Tag>{PROBLEM_STATUS_NAMES[value]}</Tag>,
+                        },
+                        {
+                          title: 'Thao tác',
+                          render: (_v, item) => (
+                            <Space size="small">
+                              {manageableClassrooms.length > 0 && (
+                                <Button size="small" onClick={() => setQuickAssignProblem(item)}>
+                                  Gán vào lớp
+                                </Button>
+                              )}
+                              <Link href={`/teacher/problems/${item.id}`}>Chỉnh sửa →</Link>
+                            </Space>
+                          ),
+                        },
+                      ]}
+                    />
+                    {(unassignedProblems.data?.data.total ?? 0) > (unassignedProblems.data?.data.pageSize ?? 12) && (
+                      <Pagination
+                        style={{ marginTop: 16, textAlign: 'right' }}
+                        current={unassignedProblems.data?.data.page ?? 1}
+                        pageSize={unassignedProblems.data?.data.pageSize ?? 12}
+                        total={unassignedProblems.data?.data.total ?? 0}
+                        onChange={(nextPage) => setUnassignedFilters((prev) => ({ ...prev, page: nextPage }))}
+                      />
+                    )}
+                  </>
                 ),
               },
               {
                 key: 'all',
                 label: `Tất cả bài của tôi (${allMineProblems.data?.data.total ?? 0})`,
                 children: (
-                  <Table<ProblemSummary>
-                    rowKey="id"
-                    dataSource={allMineProblems.data?.data.items ?? []}
-                    loading={allMineProblems.isLoading}
-                    pagination={{ pageSize: 10 }}
-                    scroll={{ x: 680 }}
-                    locale={{ emptyText: <Empty description="Chưa có bài tập nào." /> }}
-                    columns={[
-                      {
-                        title: 'Bài tập',
-                        render: (_v, item) => (
-                          <Space orientation="vertical" size={0}>
-                            <Link href={`/teacher/problems/${item.id}`}>
-                              <strong>{item.title}</strong>
-                            </Link>
-                            <span style={{ color: 'var(--school-muted)', fontSize: 12 }}>{item.slug}</span>
-                          </Space>
-                        ),
-                      },
-                      { title: 'Chủ đề gốc', dataIndex: 'topic' },
-                      {
-                        title: 'Độ khó',
-                        dataIndex: 'difficulty',
-                        render: (value: ProblemSummary['difficulty']) => (
-                          <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>
-                            {difficultyNames[value]}
-                          </Tag>
-                        ),
-                      },
-                      {
-                        title: 'Trạng thái',
-                        dataIndex: 'status',
-                        render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag>,
-                      },
-                      {
-                        title: '',
-                        render: (_v, item) => <Link href={`/teacher/problems/${item.id}`}>Chỉnh sửa →</Link>,
-                      },
-                    ]}
-                  />
+                  <>
+                    <ProblemFilterBar
+                      value={allMineFilters}
+                      onChange={setAllMineFilters}
+                      searchAriaLabel="Tìm trong tất cả bài của tôi"
+                    />
+                    <Table<ProblemSummary>
+                      rowKey="id"
+                      dataSource={allMineProblems.data?.data.items ?? []}
+                      loading={allMineProblems.isLoading}
+                      pagination={false}
+                      scroll={{ x: 680 }}
+                      locale={{ emptyText: <Empty description="Không tìm thấy bài tập phù hợp." /> }}
+                      columns={[
+                        {
+                          title: 'Bài tập',
+                          render: (_v, item) => (
+                            <Space orientation="vertical" size={0}>
+                              <Link href={`/teacher/problems/${item.id}`}>
+                                <strong>{item.title}</strong>
+                              </Link>
+                              <span style={{ color: 'var(--school-muted)', fontSize: 12 }}>{item.slug}</span>
+                            </Space>
+                          ),
+                        },
+                        { title: 'Chủ đề gốc', dataIndex: 'topic' },
+                        {
+                          title: 'Độ khó',
+                          dataIndex: 'difficulty',
+                          render: (value: ProblemSummary['difficulty']) => (
+                            <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>
+                              {PROBLEM_DIFFICULTY_NAMES[value]}
+                            </Tag>
+                          ),
+                        },
+                        {
+                          title: 'Trạng thái',
+                          dataIndex: 'status',
+                          render: (value: ProblemSummary['status']) => <Tag>{PROBLEM_STATUS_NAMES[value]}</Tag>,
+                        },
+                        {
+                          title: '',
+                          render: (_v, item) => <Link href={`/teacher/problems/${item.id}`}>Chỉnh sửa →</Link>,
+                        },
+                      ]}
+                    />
+                    {(allMineProblems.data?.data.total ?? 0) > (allMineProblems.data?.data.pageSize ?? 12) && (
+                      <Pagination
+                        style={{ marginTop: 16, textAlign: 'right' }}
+                        current={allMineProblems.data?.data.page ?? 1}
+                        pageSize={allMineProblems.data?.data.pageSize ?? 12}
+                        total={allMineProblems.data?.data.total ?? 0}
+                        onChange={(nextPage) => setAllMineFilters((prev) => ({ ...prev, page: nextPage }))}
+                      />
+                    )}
+                  </>
                 ),
               },
             ]}
@@ -643,30 +694,13 @@ export function TeacherProblemManager() {
       </Card>
 
       <Card>
-        <Space wrap style={{ marginBottom: 16 }}>
-          <Input.Search
-            allowClear
-            placeholder="Tìm tên hoặc mã bài..."
-            aria-label="Tìm bài tập trong lớp"
-            onSearch={(value) => {
-              setSearch(value.trim());
-              setPageNumber(1);
-            }}
-            style={{ width: 260 }}
-          />
-          <Select
-            allowClear
-            placeholder="Độ khó"
-            aria-label="Lọc theo độ khó"
-            value={difficulty || undefined}
-            onChange={(value) => {
-              setDifficulty(value ?? '');
-              setPageNumber(1);
-            }}
-            style={{ width: 150 }}
-            options={Object.entries(difficultyNames).map(([value, label]) => ({ value, label }))}
-          />
-        </Space>
+        <ProblemFilterBar
+          value={classroomFilters}
+          onChange={setClassroomFilters}
+          showTopicInput={false}
+          includeArchivedStatus={false}
+          searchAriaLabel="Tìm bài tập trong lớp"
+        />
 
         <Table<ProblemSummary>
           rowKey="id"
@@ -716,14 +750,14 @@ export function TeacherProblemManager() {
               dataIndex: 'difficulty',
               render: (value: ProblemSummary['difficulty']) => (
                 <Tag color={value === 'easy' ? 'green' : value === 'medium' ? 'orange' : 'red'}>
-                  {difficultyNames[value]}
+                  {PROBLEM_DIFFICULTY_NAMES[value]}
                 </Tag>
               ),
             },
             {
               title: 'Trạng thái',
               dataIndex: 'status',
-              render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag>,
+              render: (value: ProblemSummary['status']) => <Tag>{PROBLEM_STATUS_NAMES[value]}</Tag>,
             },
             {
               title: 'Thao tác',
@@ -755,7 +789,7 @@ export function TeacherProblemManager() {
             current={classroomProblems.data?.data.page ?? 1}
             pageSize={classroomProblems.data?.data.pageSize ?? 12}
             total={classroomProblems.data?.data.total ?? 0}
-            onChange={(nextPage) => setPageNumber(nextPage)}
+            onChange={(nextPage) => setClassroomFilters((prev) => ({ ...prev, page: nextPage }))}
           />
         )}
       </Card>
@@ -805,18 +839,30 @@ export function TeacherProblemManager() {
                 options={topics.map((topic) => ({ value: topic.id, label: topic.name }))}
               />
             </Space>
-            <Input.Search
-              allowClear
-              placeholder="Tìm bài trong kho của bạn..."
-              onSearch={(value) => setExistingSearch(value)}
-              style={{ width: 250 }}
-            />
+            <Space wrap>
+              <Input.Search
+                allowClear
+                value={existingSearch}
+                placeholder="Tìm bài trong kho của bạn..."
+                onChange={(event) => setExistingSearch(event.target.value)}
+                onSearch={(value) => setExistingSearch(value)}
+                style={{ width: 230 }}
+              />
+              <Select
+                allowClear
+                placeholder="Độ khó"
+                value={existingDifficulty || undefined}
+                onChange={(value) => setExistingDifficulty(value ?? '')}
+                style={{ width: 130 }}
+                options={Object.entries(PROBLEM_DIFFICULTY_NAMES).map(([value, label]) => ({ value, label }))}
+              />
+            </Space>
           </Space>
           <Table<ProblemSummary>
             rowKey="id"
             size="small"
-            dataSource={(allMineProblems.data?.data.items ?? []).filter((item) => item.status !== 'archived')}
-            loading={allMineProblems.isLoading}
+            dataSource={(modalMineProblems.data?.data.items ?? []).filter((item) => item.status !== 'archived')}
+            loading={modalMineProblems.isLoading}
             pagination={{ pageSize: 8 }}
             locale={{ emptyText: <Empty description="Không tìm thấy bài tập phù hợp." /> }}
             columns={[
@@ -832,7 +878,7 @@ export function TeacherProblemManager() {
               {
                 title: 'Trạng thái',
                 dataIndex: 'status',
-                render: (value: ProblemSummary['status']) => <Tag>{statusNames[value]}</Tag>,
+                render: (value: ProblemSummary['status']) => <Tag>{PROBLEM_STATUS_NAMES[value]}</Tag>,
               },
               {
                 title: '',

@@ -87,6 +87,7 @@ export const problemListQuerySchema = z.object({
   topic: z.string().trim().max(80).optional(),
   topicId: z.union([z.uuid(), z.literal('unassigned')]).optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+  status: z.enum(['draft', 'published', 'archived']).optional(),
   sortBy: problemSortBySchema.optional(),
   classroomId: z.uuid().optional(),
   mine: z.enum(['true', 'false']).optional(),

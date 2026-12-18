@@ -17,16 +17,11 @@ import type {
 import { PageHeader } from '@starter/ui';
 import { supabaseConfigured } from '../../lib/supabase/config';
 import { apiRequest } from '../../services/api';
-
-const difficultyNames = { easy: 'Dễ', medium: 'Trung bình', hard: 'Nâng cao' };
-const statusNames = { draft: 'Bản nháp', published: 'Đã xuất bản', archived: 'Đã lưu trữ' };
-const sortOptions = [
-  { value: 'order_asc', label: 'Thứ tự bài (tăng dần)' },
-  { value: 'order_desc', label: 'Thứ tự bài (giảm dần)' },
-  { value: 'updated_desc', label: 'Mới cập nhật' },
-  { value: 'difficulty_asc', label: 'Độ khó (Dễ → Khó)' },
-  { value: 'difficulty_desc', label: 'Độ khó (Khó → Dễ)' },
-];
+import {
+  PROBLEM_DIFFICULTY_NAMES as difficultyNames,
+  PROBLEM_SORT_OPTIONS as sortOptions,
+  PROBLEM_STATUS_NAMES as statusNames,
+} from './problem-filter-bar';
 
 function topicFilterSelectValue(filter?: ClassroomTopicFilterState): string | undefined {
   if (!filter || filter.mode === 'all') return undefined;
