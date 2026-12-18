@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { problemListQuerySchema } from '@starter/shared';
 import { apiRequest } from '../../services/api';
 import { buildProblemQueryParams, createEmptyProblemFilters } from './problem-filter-bar';
+import { ProblemTopicSelect } from './problem-topic-select';
 import { TeacherProblemManager } from './teacher-problem-manager';
 
 vi.mock('../../services/api', () => ({ apiRequest: vi.fn() }));
@@ -49,6 +50,7 @@ describe('TeacherProblemManager bộ lọc', () => {
   afterEach(() => {
     cleanup();
     apiRequestMock.mockReset();
+    window.localStorage.clear();
   });
 
   beforeAll(() => {
@@ -77,6 +79,9 @@ describe('TeacherProblemManager bộ lọc', () => {
       }
       if (path === '/classrooms') {
         return { success: true, data: [] };
+      }
+      if (path.startsWith('/problems/topics')) {
+        return { success: true, data: ['Sắp xếp', 'Tìm kiếm'] };
       }
       if (path.startsWith('/problems?')) {
         return { success: true, data: { items: [], total: 0, page: 1, pageSize: 12 } };
@@ -109,5 +114,45 @@ describe('TeacherProblemManager bộ lọc', () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it('cho phép chọn chủ đề từ dropdown và thêm chủ đề mới dùng chung giữa bộ lọc và tạo bài tập', async () => {
+    apiRequestMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/problems/topics')) {
+        return { success: true, data: ['Sắp xếp', 'Tìm kiếm'] };
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+
+    const onChangeFilter = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <AntdApp>{children}</AntdApp>
+      </QueryClientProvider>
+    );
+
+    render(
+      <div>
+        <ProblemTopicSelect value="" onChange={onChangeFilter} mineOnly ariaLabel="Bộ lọc chủ đề" />
+        <ProblemTopicSelect value="Sắp xếp" onChange={vi.fn()} ariaLabel="Chủ đề tạo bài" />
+      </div>,
+      { wrapper },
+    );
+
+    const filterCombobox = await screen.findByLabelText('Bộ lọc chủ đề');
+    fireEvent.mouseDown(filterCombobox);
+
+    expect(await screen.findByRole('option', { name: 'Sắp xếp' })).toBeTruthy();
+    const newTopicInput = await screen.findByLabelText('Tên chủ đề mới');
+    fireEvent.change(newTopicInput, { target: { value: 'Đệ quy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm' }));
+
+    expect(onChangeFilter).toHaveBeenCalledWith('Đệ quy');
+    expect(window.localStorage.getItem('problem-custom-topics')).toContain('Đệ quy');
+
+    const studioCombobox = screen.getByLabelText('Chủ đề tạo bài');
+    fireEvent.mouseDown(studioCombobox);
+    expect(await screen.findByRole('option', { name: 'Đệ quy' })).toBeTruthy();
   });
 });

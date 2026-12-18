@@ -1,5 +1,7 @@
 'use client';
 
+import { ProblemTopicSelect } from './problem-topic-select';
+
 /**
  * Thanh bộ lọc dùng chung cho danh sách bài tập: hỗ trợ tìm kiếm có debounce, lọc chủ đề gốc,
  * độ khó, trạng thái, sắp xếp và đặt lại nhanh bộ lọc.
@@ -86,7 +88,6 @@ export function ProblemFilterBar({
   searchAriaLabel?: string;
 }) {
   const [searchDraft, setSearchDraft] = useState(value.search);
-  const [topicDraft, setTopicDraft] = useState(value.topic);
 
   useEffect(() => {
     const trimmed = searchDraft.trim();
@@ -96,16 +97,6 @@ export function ProblemFilterBar({
     }, 250);
     return () => window.clearTimeout(timer);
   }, [onChange, searchDraft, value]);
-
-  useEffect(() => {
-    if (!showTopicInput) return;
-    const trimmed = topicDraft.trim();
-    if (trimmed === value.topic) return;
-    const timer = window.setTimeout(() => {
-      onChange({ ...value, topic: trimmed, page: 1 });
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [onChange, showTopicInput, topicDraft, value]);
 
   const statusEntries = (Object.entries(PROBLEM_STATUS_NAMES) as Array<[ProblemSummary['status'], string]>).filter(
     ([status]) => includeArchivedStatus || status !== 'archived',
@@ -131,13 +122,14 @@ export function ProblemFilterBar({
         style={{ width: 240 }}
       />
       {showTopicInput ? (
-        <Input
+        <ProblemTopicSelect
+          value={value.topic}
+          onChange={(nextTopic) => onChange({ ...value, topic: nextTopic, page: 1 })}
+          mineOnly
           allowClear
-          value={topicDraft}
-          placeholder="Lọc chủ đề gốc..."
-          aria-label="Lọc theo chủ đề gốc"
-          onChange={(event) => setTopicDraft(event.target.value)}
-          style={{ width: 180 }}
+          placeholder="Lọc theo chủ đề"
+          ariaLabel="Lọc theo chủ đề gốc"
+          width={200}
         />
       ) : null}
       <Select
@@ -172,7 +164,6 @@ export function ProblemFilterBar({
           icon={<RotateCcw size={14} />}
           onClick={() => {
             setSearchDraft('');
-            setTopicDraft('');
             onChange(createEmptyProblemFilters());
           }}
         >

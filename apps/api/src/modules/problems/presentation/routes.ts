@@ -16,6 +16,10 @@ export function problemRoutes(service: ProblemService, downloadFile: (path: stri
     const query = problemListQuerySchema.parse(request.query);
     response.json({ success: true, data: await service.list(response.locals.user as AuthUser, query) });
   });
+  router.get('/topics', async (request, response) => {
+    const query = problemListQuerySchema.parse(request.query);
+    response.json({ success: true, data: await service.topics(response.locals.user as AuthUser, query) });
+  });
   router.post('/', requireRole('teacher', 'admin'), validateBody(problemDraftSchema), async (request, response) => {
     response.status(201).json({ success: true, data: await service.create(response.locals.user as AuthUser, request.body) });
   });

@@ -39,6 +39,7 @@ const record: ProblemRecord = {
 function repository(item = record): ProblemRepository {
   return {
     list: vi.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 12 })),
+    topics: vi.fn(async () => ['Sắp xếp', 'Tìm kiếm']),
     find: vi.fn(async () => item), revision: vi.fn(async () => draft),
     assignedClassroomIds: vi.fn(async () => item.classroomId ? [item.classroomId] : []),
     assignedClassroomTopics: vi.fn(async () => ({})),

@@ -1,5 +1,7 @@
 'use client';
 
+import { ProblemTopicSelect } from './problem-topic-select';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -212,14 +214,13 @@ export function ProblemCatalog({
           />
         )}
         {!inClassroom && (
-          <Input.Search
-            key={`topic-${topicValue}`}
+          <ProblemTopicSelect
+            value={topicValue}
+            onChange={(nextTopic) => setFilter('topic', nextTopic)}
             allowClear
-            defaultValue={topicValue}
-            onSearch={(value) => setFilter('topic', value.trim())}
-            placeholder="Chủ đề"
-            aria-label="Lọc theo chủ đề"
-            style={{ width: 200 }}
+            placeholder="Lọc theo chủ đề"
+            ariaLabel="Lọc theo chủ đề"
+            width={210}
           />
         )}
         <Select allowClear placeholder="Độ khó" aria-label="Lọc theo độ khó" value={difficultyValue || undefined} onChange={(value) => setFilter('difficulty', value ?? '')} style={{ width: 150 }} options={Object.entries(difficultyNames).map(([value, label]) => ({ value, label }))} />

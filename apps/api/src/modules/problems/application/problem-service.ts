@@ -26,6 +26,11 @@ export class ProblemService {
     return this.repository.list(user.id, user.role === 'admin', query);
   }
 
+  /** Trả về danh sách chủ đề gốc duy nhất trong phạm vi bài tập người dùng được xem. */
+  topics(user: AuthUser, query: ProblemListQuery) {
+    return this.repository.topics(user.id, user.role === 'admin', query);
+  }
+
   async detail(user: AuthUser, identifier: string) {
     const { problem, draft, editable } = await this.readable(user, identifier);
     const assigned = editable ? resolveProblemClassroomIds(draft) : [];

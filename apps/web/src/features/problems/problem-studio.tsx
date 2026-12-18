@@ -1,5 +1,7 @@
 'use client';
 
+import { ProblemTopicSelect } from './problem-topic-select';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -276,7 +278,15 @@ export function ProblemStudio({
           <Form.Item label="Mã đường dẫn" required><Input value={draft.slug} maxLength={100} onChange={(event) => change({ slug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} /></Form.Item>
           <div className={styles.twoColumns}>
             <Form.Item label="Độ khó"><Select value={draft.difficulty} onChange={(value) => change({ difficulty: value })} options={[{ value: 'easy', label: 'Dễ' }, { value: 'medium', label: 'Trung bình' }, { value: 'hard', label: 'Nâng cao' }]} /></Form.Item>
-            <Form.Item label="Chủ đề" required><Input value={draft.topic} maxLength={80} onChange={(event) => change({ topic: event.target.value })} /></Form.Item>
+            <Form.Item label="Chủ đề" required>
+              <ProblemTopicSelect
+                value={draft.topic}
+                onChange={(nextTopic) => change({ topic: nextTopic })}
+                allowClear={false}
+                placeholder="Chọn hoặc thêm chủ đề"
+                ariaLabel="Chủ đề"
+              />
+            </Form.Item>
           </div>
           <Form.Item label="Thẻ"><Select mode="tags" value={draft.tags} maxTagCount="responsive" onChange={(value) => change({ tags: value })} tokenSeparators={[',']} /></Form.Item>
           <div className={styles.twoColumns}>

@@ -4,6 +4,7 @@ export type ProblemRecord = ProblemSummary & { classroomId: string | null };
 
 export interface ProblemRepository {
   list(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<ProblemPage>;
+  topics(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<string[]>;
   find(identifier: string): Promise<ProblemRecord | null>;
   revision(problemId: string, version: number): Promise<ProblemDraft | null>;
   assignedClassroomIds(problemId: string): Promise<string[]>;

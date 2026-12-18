@@ -125,9 +125,15 @@ async function syncProblemClassrooms(
 
 /** Mọi truy vấn danh sách và chi tiết đều được lọc theo lớp được gán hoặc quyền sở hữu giáo viên. */
 export class SequelizeProblemRepository implements ProblemRepository {
-  async list(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<ProblemPage> {
-    const empty = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
-    let access: WhereOptions;
+  private async resolveAccessScope(
+    userId: string,
+    isAdmin: boolean,
+    query: ProblemListQuery,
+  ): Promise<{
+    access: WhereOptions;
+    classroomTopicByProblem: Map<string, { id: string | null; name: string | null }>;
+    matchedTopicProblemIds: string[] | null;
+  } | null> {
     const classroomTopicByProblem = new Map<string, { id: string | null; name: string | null }>();
     let matchedTopicProblemIds: string[] | null = null;
 
@@ -136,7 +142,7 @@ export class SequelizeProblemRepository implements ProblemRepository {
         || Boolean(await ClassroomModel.findOne({ where: { id: query.classroomId, ownerId: userId }, attributes: ['id'] }));
       const isActiveMember = ownsClass
         || Boolean(await ClassMemberModel.findOne({ where: { classroomId: query.classroomId, userId, status: 'active' }, attributes: ['classroomId'] }));
-      if (query.mine === 'true' ? !ownsClass : !isActiveMember) return empty;
+      if (query.mine === 'true' ? !ownsClass : !isActiveMember) return null;
 
       const [assignments, classTopics] = await Promise.all([
         ProblemClassroomModel.findAll({
@@ -163,7 +169,7 @@ export class SequelizeProblemRepository implements ProblemRepository {
         return item.topicId === query.topicId;
       });
       const assignedIds = topicFiltered.map((item) => item.problemId);
-      if (assignedIds.length === 0) return empty;
+      if (assignedIds.length === 0) return null;
 
       if (query.topic) {
         const needle = query.topic.toLowerCase();
@@ -176,40 +182,71 @@ export class SequelizeProblemRepository implements ProblemRepository {
           .map((item) => item.problemId);
       }
 
-      if (query.mine === 'true') {
-        access = isAdmin
-          ? { id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } }
-          : { ownerId: userId, id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } };
-      } else {
-        access = { status: 'published', id: { [Op.in]: assignedIds } };
-      }
-    } else if (query.mine === 'true' && query.unassignedClassroom === 'true') {
+      const access: WhereOptions = query.mine === 'true'
+        ? (isAdmin
+            ? { id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } }
+            : { ownerId: userId, id: { [Op.in]: assignedIds }, status: { [Op.ne]: 'archived' } })
+        : { status: 'published', id: { [Op.in]: assignedIds } };
+      return { access, classroomTopicByProblem, matchedTopicProblemIds };
+    }
+
+    if (query.mine === 'true' && query.unassignedClassroom === 'true') {
       const assignedRows = await ProblemClassroomModel.findAll({ attributes: ['problemId'] });
       const assignedIds = [...new Set(assignedRows.map((row) => row.problemId))];
-      access = {
-        ownerId: userId,
-        status: { [Op.ne]: 'archived' },
-        ...(assignedIds.length > 0 ? { id: { [Op.notIn]: assignedIds } } : {}),
+      return {
+        access: {
+          ownerId: userId,
+          status: { [Op.ne]: 'archived' },
+          ...(assignedIds.length > 0 ? { id: { [Op.notIn]: assignedIds } } : {}),
+        },
+        classroomTopicByProblem,
+        matchedTopicProblemIds,
       };
-    } else if (query.mine === 'true') {
-      access = { ownerId: userId };
-    } else if (isAdmin) {
-      access = {};
-    } else {
-      const [memberships, ownedClasses] = await Promise.all([
-        ClassMemberModel.findAll({ where: { userId, status: 'active' }, attributes: ['classroomId'] }),
-        ClassroomModel.findAll({ where: { ownerId: userId }, attributes: ['id'] }),
-      ]);
-      const classIds = [...new Set([...memberships.map((m) => m.classroomId), ...ownedClasses.map((c) => c.id)])];
-      if (classIds.length === 0) return empty;
-      const assignments = await ProblemClassroomModel.findAll({
-        where: { classroomId: { [Op.in]: classIds } },
-        attributes: ['problemId'],
-      });
-      const assignedIds = [...new Set(assignments.map((item) => item.problemId))];
-      if (assignedIds.length === 0) return empty;
-      access = { status: 'published', id: { [Op.in]: assignedIds } };
     }
+
+    if (query.mine === 'true') {
+      return { access: { ownerId: userId }, classroomTopicByProblem, matchedTopicProblemIds };
+    }
+
+    if (isAdmin) {
+      return { access: {}, classroomTopicByProblem, matchedTopicProblemIds };
+    }
+
+    const [memberships, ownedClasses] = await Promise.all([
+      ClassMemberModel.findAll({ where: { userId, status: 'active' }, attributes: ['classroomId'] }),
+      ClassroomModel.findAll({ where: { ownerId: userId }, attributes: ['id'] }),
+    ]);
+    const classIds = [...new Set([...memberships.map((m) => m.classroomId), ...ownedClasses.map((c) => c.id)])];
+    if (classIds.length === 0) return null;
+    const assignments = await ProblemClassroomModel.findAll({
+      where: { classroomId: { [Op.in]: classIds } },
+      attributes: ['problemId'],
+    });
+    const assignedIds = [...new Set(assignments.map((item) => item.problemId))];
+    if (assignedIds.length === 0) return null;
+    return {
+      access: { status: 'published', id: { [Op.in]: assignedIds } },
+      classroomTopicByProblem,
+      matchedTopicProblemIds,
+    };
+  }
+
+  async topics(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<string[]> {
+    const scope = await this.resolveAccessScope(userId, isAdmin, query);
+    if (!scope) return [];
+    const rows = await ProblemModel.findAll({
+      where: scope.access,
+      attributes: ['topic'],
+      raw: true,
+    });
+    return [...new Set(rows.map((row) => row.topic.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  }
+
+  async list(userId: string, isAdmin: boolean, query: ProblemListQuery): Promise<ProblemPage> {
+    const empty = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+    const scope = await this.resolveAccessScope(userId, isAdmin, query);
+    if (!scope) return empty;
+    const { access, classroomTopicByProblem, matchedTopicProblemIds } = scope;
 
     const filters: WhereOptions[] = [access];
     if (query.search) filters.push({ [Op.or]: [{ title: { [Op.iLike]: `%${query.search}%` } }, { slug: { [Op.iLike]: `%${query.search}%` } }] });
