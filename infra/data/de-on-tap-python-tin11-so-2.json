@@ -1,6 +1,6 @@
 {
   "title": "Ôn tập Python - Tin học 11 (Đề luyện tập số 2)",
-  "description": "Đề luyện tập số 2 gồm 20 bài Python (Bài 21–40) theo 10 chuyên đề Tin học 11: Đo chiều dài, Chia và đóng gói, Đếm và tìm kiếm, Chi tiêu và vận chuyển, Theo dõi thời gian, Tích lũy và tính phí, So sánh hai phần tử liền nhau, Theo dõi mục tiêu và lọc dữ liệu, Sắp xếp và xếp hạng, Lọc và tính trung bình.",
+  "description": "Đề luyện tập số 2 gồm 25 bài Python (Bài 21–45) theo các chuyên đề Tin học 11: Đo chiều dài, Chia và đóng gói, Đếm và tìm kiếm, Chi tiêu và vận chuyển, Theo dõi thời gian, Tích lũy và tính phí, So sánh hai phần tử liền nhau, Theo dõi mục tiêu và lọc dữ liệu, Sắp xếp và xếp hạng, Lọc và tính trung bình, và Bài tập nâng cao.",
   "classroomTopicName": "Ôn tập Python - Tin học 11 (Đề 2)",
   "durationMinutes": 60,
   "status": "open",
@@ -445,6 +445,116 @@
         "solutionNote": "Sau khi xếp được `[6, 7, 8, 9, 9]`. Chỉ bỏ một điểm 9 nên vẫn còn một điểm 9 trong nhóm tính trung bình. (Thử thêm khi giám khảo đầu cho `7` điểm: `[7, 7, 9] 7.67`)",
         "tests": [
           { "visibility": "sample", "input": "", "expected": "[7, 8, 9] 8", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000041",
+      "type": "essay",
+      "title": "Bài 41. Quản lý tiền tiết kiệm",
+      "promptMd": "**Chuyên đề 19 — Bài tập nâng cao**\n\n> Đánh số ngày từ `1`. Dùng vòng lặp `for`, câu điều kiện và biến tạm để đổi chỗ. Không dùng `while`, `break`, `sort()`, `sorted()` hoặc `def`.\n\n### Yêu cầu\nMinh có `100` nghìn đồng. Mỗi phần tử của mảng `a = [50, -30, 20, -80, 100, -40, 60]` là khoản thu (số dương) hoặc chi (số âm) trong một ngày, tính bằng nghìn đồng.\n\n1. Tính số dư cuối ngày thứ 7.\n2. Tìm ngày có số dư cuối ngày cao nhất. Nếu có nhiều ngày bằng nhau, lấy ngày đầu tiên.\n3. Đếm số ngày có số dư cuối ngày dưới `100` nghìn đồng.\n\n### Kết quả mẫu\n```text\nTiền còn lại: 180\nNgày nhiều tiền nhất: 7\nSố ngày dưới 100: 1\n```",
+      "starterCode": "a = [50, -30, 20, -80, 100, -40, 60]\ntien = 100\n# Tính số dư cuối ngày 7, ngày nhiều tiền nhất và số ngày dưới 100\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-41-quan-ly-tien-tiet-kiem",
+        "difficulty": "hard",
+        "topic": "Bài tập nâng cao",
+        "tags": ["python", "tin-hoc-11", "nang-cao", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort", "no_break"],
+        "referenceCode": "a = [50, -30, 20, -80, 100, -40, 60]\ntien = 100\nlon_nhat = tien + a[0]\nngay = 1\ndem = 0\nfor i in range(len(a)):\n    tien = tien + a[i]\n    if tien > lon_nhat:\n        lon_nhat = tien\n        ngay = i + 1\n    if tien < 100:\n        dem = dem + 1\n\nprint(\"Tiền còn lại:\", tien)\nprint(\"Ngày nhiều tiền nhất:\", ngay)\nprint(\"Số ngày dưới 100:\", dem)",
+        "solutionNote": "Số dư cuối mỗi ngày lần lượt là `150, 120, 140, 60, 160, 120` và `180`. Chỉ ngày `4` có số dư dưới `100`. Dùng dấu `>` để giữ ngày đầu tiên nếu số dư cao nhất lặp lại.",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "Tiền còn lại: 180\nNgày nhiều tiền nhất: 7\nSố ngày dưới 100: 1", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000042",
+      "type": "essay",
+      "title": "Bài 42. Quản lý kho hàng",
+      "promptMd": "**Chuyên đề 19 — Bài tập nâng cao**\n\n> Đánh số ngày từ `1`. Dùng vòng lặp `for`, câu điều kiện và biến tạm để đổi chỗ. Không dùng `while`, `break`, `sort()`, `sorted()` hoặc `def`.\n\n### Yêu cầu\nCửa hàng có `50` sản phẩm, mỗi sản phẩm giá `20.000` đồng. Mảng `a = [12, 8, 15, 20, 10, 5]` ghi số lượng khách đặt từng ngày. Cửa hàng bán tối đa bằng số hàng còn trong kho và không nhập thêm.\n\n1. Tìm ngày đầu tiên hết hàng. Nếu chưa hết, in `-1`.\n2. Tính tổng doanh thu theo đồng.\n3. Tính tổng số sản phẩm khách đặt nhưng không mua được, kể cả sau ngày hết hàng.\n\n### Kết quả mẫu\n```text\nNgày hết hàng: 4\nDoanh thu: 1000000\nSố sản phẩm thiếu: 20\n```",
+      "starterCode": "a = [12, 8, 15, 20, 10, 5]\nkho = 50\n# Tìm ngày hết hàng (hoặc -1), tổng doanh thu (đồng) và tổng số sản phẩm thiếu\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-42-quan-ly-kho-hang",
+        "difficulty": "hard",
+        "topic": "Bài tập nâng cao",
+        "tags": ["python", "tin-hoc-11", "nang-cao", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort", "no_break"],
+        "referenceCode": "a = [12, 8, 15, 20, 10, 5]\nkho = 50\nngay = -1\ndoanh_thu = 0\nthieu = 0\nfor i in range(len(a)):\n    if a[i] < kho:\n        ban = a[i]\n    else:\n        ban = kho\n        if kho > 0:\n            ngay = i + 1\n\n    kho = kho - ban\n    doanh_thu = doanh_thu + ban * 20000\n    thieu = thieu + (a[i] - ban)\n\nprint(\"Ngày hết hàng:\", ngay)\nprint(\"Doanh thu:\", doanh_thu)\nprint(\"Số sản phẩm thiếu:\", thieu)",
+        "solutionNote": "Sau ba ngày còn `15` sản phẩm. Ngày 4 khách đặt `20` nên thiếu `5`. Hai ngày sau thiếu thêm `10` và `5`. Điều kiện `kho > 0` giúp giữ lại ngày đầu tiên bán hết hàng.",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "Ngày hết hàng: 4\nDoanh thu: 1000000\nSố sản phẩm thiếu: 20", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000043",
+      "type": "essay",
+      "title": "Bài 43. Xếp hạng học sinh",
+      "promptMd": "**Chuyên đề 19 — Bài tập nâng cao**\n\n> Dùng vòng lặp `for`, câu điều kiện và biến tạm để đổi chỗ. Không dùng `while`, `break`, `sort()`, `sorted()` hoặc `def`.\n\n### Yêu cầu\nMảng `a = [7, 9, 5, 8, 10, 6, 9, 4]` lưu điểm kiểm tra của 8 học sinh trên thang điểm 10.\n\n1. Sắp xếp điểm giảm dần bằng hai vòng lặp `for`.\n2. Dùng `statistics.mean` để tính điểm trung bình.\n3. Đếm số học sinh có điểm cao hơn trung bình.\n4. Tìm mức điểm cao thứ hai, bỏ qua điểm trùng. Nếu chỉ có một mức điểm, in `-1`.\n\n### Kết quả mẫu\n```text\nĐiểm giảm dần: [10, 9, 9, 8, 7, 6, 5, 4]\nĐiểm trung bình: 7.25\nSố học sinh trên trung bình: 4\nĐiểm cao thứ hai: 9\n```",
+      "starterCode": "import statistics\na = [7, 9, 5, 8, 10, 6, 9, 4]\n# Sắp xếp giảm dần, tính trung bình bằng statistics.mean, đếm học sinh trên trung bình và tìm điểm cao thứ hai\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-43-xep-hang-hoc-sinh",
+        "difficulty": "hard",
+        "topic": "Bài tập nâng cao",
+        "tags": ["python", "tin-hoc-11", "nang-cao", "sap-xep", "statistics"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort", "no_break"],
+        "referenceCode": "import statistics\n\na = [7, 9, 5, 8, 10, 6, 9, 4]\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] < a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\n\ntb = statistics.mean(a)\ndem = 0\nthu_hai = -1\nfor x in a:\n    if x > tb:\n        dem = dem + 1\n    if x < a[0] and thu_hai == -1:\n        thu_hai = x\n\nprint(\"Điểm giảm dần:\", a)\nprint(\"Điểm trung bình:\", tb)\nprint(\"Số học sinh trên trung bình:\", dem)\nprint(\"Điểm cao thứ hai:\", thu_hai)",
+        "solutionNote": "Sau khi xếp giảm dần, tìm giá trị đầu tiên nhỏ hơn điểm đứng đầu `a[0]`. Thử dãy `10, 10, 9` để thấy vì sao lấy ngay phần tử thứ hai `a[1]` có thể sai.",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "Điểm giảm dần: [10, 9, 9, 8, 7, 6, 5, 4]\nĐiểm trung bình: 7.25\nSố học sinh trên trung bình: 4\nĐiểm cao thứ hai: 9", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000044",
+      "type": "essay",
+      "title": "Bài 44. Thiết kế vườn hoa",
+      "promptMd": "**Chuyên đề 19 — Bài tập nâng cao**\n\n> Đánh số bồn hoa từ `1`. Dùng vòng lặp `for`, câu điều kiện và biến tạm để đổi chỗ. Không dùng `while`, `break`, `sort()`, `sorted()` hoặc `def`.\n\n### Yêu cầu\nTrường có 5 bồn hoa hình tròn. Mảng `r = [2, 5, 3, 4, 6]` lưu bán kính theo mét. Chi phí trồng hoa là `50.000` đồng/m².\n\n1. Dùng `math.pi` để tính diện tích từng bồn.\n2. In tổng diện tích theo m², làm tròn đến 2 chữ số thập phân.\n3. Tính chi phí từ tổng diện tích chưa làm tròn, rồi làm tròn đến đồng.\n4. In số thứ tự ban đầu của các bồn có diện tích lớn hơn `40` m².\n5. In mảng diện tích tăng dần, mỗi giá trị làm tròn đến 2 chữ số thập phân.\n\n### Kết quả mẫu\n```text\nTổng diện tích: 282.74\nTổng chi phí: 14137167\nBồn lớn hơn 40 m²: [2, 4, 5]\nDiện tích tăng dần: [12.57, 28.27, 50.27, 78.54, 113.1]\n```",
+      "starterCode": "import math\nr = [2, 5, 3, 4, 6]\n# Tính tổng diện tích, tổng chi phí, bồn > 40 m² và mảng diện tích tăng dần\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-44-thiet-ke-vuon-hoa",
+        "difficulty": "hard",
+        "topic": "Bài tập nâng cao",
+        "tags": ["python", "tin-hoc-11", "nang-cao", "math", "sap-xep"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort", "no_break"],
+        "referenceCode": "import math\n\nr = [2, 5, 3, 4, 6]\na = []\ntong = 0\nbon_lon = []\nfor i in range(len(r)):\n    dt = math.pi * r[i] ** 2\n    tong = tong + dt\n    a.append(round(dt, 2))\n    if dt > 40:\n        bon_lon.append(i + 1)\n\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] > a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\n\nprint(\"Tổng diện tích:\", round(tong, 2))\nprint(\"Tổng chi phí:\", round(tong * 50000))\nprint(\"Bồn lớn hơn 40 m²:\", bon_lon)\nprint(\"Diện tích tăng dần:\", a)",
+        "solutionNote": "Tổng bình phương các bán kính là `90` nên tổng diện tích bằng $90\\pi$ m². Lưu số thứ tự bồn trước khi sắp xếp. Chỉ làm tròn bản sao đưa vào mảng hiển thị.",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "Tổng diện tích: 282.74\nTổng chi phí: 14137167\nBồn lớn hơn 40 m²: [2, 4, 5]\nDiện tích tăng dần: [12.57, 28.27, 50.27, 78.54, 113.1]", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000045",
+      "type": "essay",
+      "title": "Bài 45. Mua đồ dùng học tập",
+      "promptMd": "**Chuyên đề 19 — Bài tập nâng cao**\n\n> Dùng vòng lặp `for`, câu điều kiện và biến tạm để đổi chỗ. Không dùng `while`, `break`, `sort()`, `sorted()` hoặc `def`.\n\n### Yêu cầu\nLan có `200` nghìn đồng. Mảng giá `a = [45, 20, 80, 15, 60, 35, 25]` tính bằng nghìn đồng. Mỗi món có giá gốc từ `50` nghìn đồng trở lên được giảm `10%`. Mỗi món chỉ mua được một lần.\n\n1. In giá sau giảm theo thứ tự ban đầu.\n2. Sắp xếp giá sau giảm theo thứ tự tăng dần.\n3. Mua được nhiều món nhất có thể, ưu tiên món rẻ trước.\n4. In số món, danh sách giá đã mua và số tiền còn lại.\n\n### Kết quả mẫu\n```text\nGiá sau giảm: [45, 20, 72.0, 15, 54.0, 35, 25]\nSố món mua được: 6\nGiá các món đã mua: [15, 20, 25, 35, 45, 54.0]\nTiền còn lại: 6.0\n```",
+      "starterCode": "a = [45, 20, 80, 15, 60, 35, 25]\ntien = 200\n# Tính giá sau giảm, sắp xếp tăng dần và mua nhiều món nhất có thể\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-45-mua-do-dung-hoc-tap",
+        "difficulty": "hard",
+        "topic": "Bài tập nâng cao",
+        "tags": ["python", "tin-hoc-11", "nang-cao", "sap-xep", "tham-lam"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort", "no_break"],
+        "referenceCode": "a = [45, 20, 80, 15, 60, 35, 25]\ntien = 200\nmua = []\nfor i in range(len(a)):\n    if a[i] >= 50:\n        a[i] = a[i] * 0.9\nprint(\"Giá sau giảm:\", a)\n\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] > a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\n\nfor gia in a:\n    if gia <= tien:\n        tien = tien - gia\n        mua.append(gia)\n\nprint(\"Số món mua được:\", len(mua))\nprint(\"Giá các món đã mua:\", mua)\nprint(\"Tiền còn lại:\", tien)",
+        "solutionNote": "Hai món `80` và `60` giảm còn `72.0` và `54.0`. Sáu món rẻ nhất có tổng giá `194.0`, còn dư `6.0`. Món cuối giá `72.0` nên Lan không thể mua cả bảy món.",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "Giá sau giảm: [45, 20, 72.0, 15, 54.0, 35, 25]\nSố món mua được: 6\nGiá các món đã mua: [15, 20, 25, 35, 45, 54.0]\nTiền còn lại: 6.0", "weight": 1 }
         ]
       }
     }
