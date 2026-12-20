@@ -1,0 +1,452 @@
+{
+  "title": "Ôn tập Python - Tin học 11 (Đề luyện tập số 2)",
+  "description": "Đề luyện tập số 2 gồm 20 bài Python (Bài 21–40) theo 10 chuyên đề Tin học 11: Đo chiều dài, Chia và đóng gói, Đếm và tìm kiếm, Chi tiêu và vận chuyển, Theo dõi thời gian, Tích lũy và tính phí, So sánh hai phần tử liền nhau, Theo dõi mục tiêu và lọc dữ liệu, Sắp xếp và xếp hạng, Lọc và tính trung bình.",
+  "classroomTopicName": "Ôn tập Python - Tin học 11 (Đề 2)",
+  "durationMinutes": 60,
+  "status": "open",
+  "dueAt": null,
+  "maxAttempts": null,
+  "problemIds": [],
+  "questions": [
+    {
+      "id": "11111111-1111-4111-8111-000000000021",
+      "type": "essay",
+      "title": "Bài 21. Dây đèn quanh sân khấu",
+      "promptMd": "**Chuyên đề 09 — Đo chiều dài**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nSân khấu tròn có đường kính `6` m. Cần thêm `1` m dây để nối điện. Cửa hàng chỉ bán theo mét nguyên. In số mét ít nhất cần mua để quấn một vòng và nối điện.\n\n> **Gợi ý:** Chu vi bằng $\\pi$ nhân đường kính. Dùng `math.ceil` sau khi cộng dây nối.\n\n### Kết quả mẫu\n```text\n20\n```\n\n> **Thử thêm:** Đổi đường kính thành `4` m. Chương trình sẽ in gì?",
+      "starterCode": "import math\nd = 6\n# Tính số mét dây ít nhất cần mua (làm tròn lên bằng math.ceil)\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-21-day-den-quanh-san-khau",
+        "difficulty": "easy",
+        "topic": "Đo chiều dài",
+        "tags": ["python", "tin-hoc-11", "math"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "import math\nd = 6\nday = math.pi * d + 1\nprint(math.ceil(day))",
+        "solutionNote": "Một vòng dài khoảng 18,85 m. Cộng thêm 1 m rồi làm tròn lên được 20 m. (Thử thêm với đường kính `4` m: `14`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "20", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000022",
+      "type": "essay",
+      "title": "Bài 22. Dây chéo cho tấm biển",
+      "promptMd": "**Chuyên đề 09 — Đo chiều dài**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nTấm biển hình chữ nhật rộng `3` m, dài `4` m. In chiều dài đường chéo theo mét, làm tròn đến 2 chữ số thập phân.\n\n> **Gợi ý:** Nhập `sqrt` từ `math` và áp dụng định lý Pythagore.\n\n### Kết quả mẫu\n```text\n5.0\n```\n\n> **Thử thêm:** Tăng chiều rộng lên `4` m. Chương trình sẽ in gì?",
+      "starterCode": "from math import sqrt\nrong = 3\ndai = 4\n# Tính đường chéo tấm biển và làm tròn đến 2 chữ số thập phân\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-22-day-cheo-cho-tam-bien",
+        "difficulty": "easy",
+        "topic": "Đo chiều dài",
+        "tags": ["python", "tin-hoc-11", "math", "sqrt"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "from math import sqrt\nrong = 3\ndai = 4\ncheo = sqrt(rong ** 2 + dai ** 2)\nprint(round(cheo, 2))",
+        "solutionNote": "Bình phương hai cạnh được 9 và 16. Căn bậc hai của tổng 25 là 5. (Thử thêm khi chiều rộng là `4` m: `5.66`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "5.0", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000023",
+      "type": "essay",
+      "title": "Bài 23. In tài liệu hai mặt",
+      "promptMd": "**Chuyên đề 10 — Chia và đóng gói**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nBốn bạn cần in các tài liệu dài `[5, 8, 3, 6]` trang. Mỗi tờ chứa tối đa hai trang của cùng một bạn. In tổng số tờ giấy cần dùng.\n\n> **Gợi ý:** Làm tròn lên số tờ của từng bạn trước khi cộng.\n\n### Kết quả mẫu\n```text\n12\n```\n\n> **Thử thêm:** Tài liệu đầu tiên có `6` trang. Chương trình sẽ in gì?",
+      "starterCode": "import math as m\ntrang = [5, 8, 3, 6]\n# Tính tổng số tờ giấy hai mặt cần dùng\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-23-in-tai-lieu-hai-mat",
+        "difficulty": "easy",
+        "topic": "Chia và đóng gói",
+        "tags": ["python", "tin-hoc-11", "math", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "import math as m\ntrang = [5, 8, 3, 6]\ntong = 0\nfor x in trang:\n    tong = tong + m.ceil(x / 2)\nprint(tong)",
+        "solutionNote": "Mỗi bạn cần lần lượt 3, 4, 2 và 3 tờ. Hai trang lẻ của hai bạn khác nhau phải in riêng. (Thử thêm khi tài liệu đầu có `6` trang: `12`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "12", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000024",
+      "type": "essay",
+      "title": "Bài 24. Đóng hộp bánh",
+      "promptMd": "**Chuyên đề 10 — Chia và đóng gói**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nMột hộp đựng đúng `6` bánh. Ba khay có `[17, 14, 10]` bánh, được phép gộp chung. In số hộp đầy và số bánh lẻ còn lại.\n\n> **Gợi ý:** Dùng phép chia lấy phần nguyên và phép chia lấy dư.\n\n### Kết quả mẫu\n```text\n6 5\n```\n\n> **Thử thêm:** Khay đầu tiên có `18` bánh. Chương trình sẽ in gì?",
+      "starterCode": "khay = [17, 14, 10]\n# Tính số hộp đầy (6 bánh/hộp) và số bánh lẻ còn lại\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-24-dong-hop-banh",
+        "difficulty": "easy",
+        "topic": "Chia và đóng gói",
+        "tags": ["python", "tin-hoc-11", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "khay = [17, 14, 10]\ntong = 0\nfor x in khay:\n    tong = tong + x\nprint(tong // 6, tong % 6)",
+        "solutionNote": "Có 41 bánh. Sáu hộp chứa 36 bánh nên còn dư 5 bánh. (Thử thêm khi khay đầu có `18` bánh: `7 0`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "6 5", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000025",
+      "type": "essay",
+      "title": "Bài 25. Số ngày mang ô",
+      "promptMd": "**Chuyên đề 11 — Đếm và tìm kiếm**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nXác suất mưa trong 6 ngày là `[20, 60, 75, 40, 90, 55]` phần trăm. Mai mang ô nếu xác suất mưa từ `60%` trở lên. In số ngày Mai mang ô.\n\n> **Gợi ý:** Đếm cả ngày có xác suất đúng `60%`.\n\n### Kết quả mẫu\n```text\n3\n```\n\n> **Thử thêm:** Tăng ngưỡng mang ô lên `75%`. Chương trình sẽ in gì?",
+      "starterCode": "mua = [20, 60, 75, 40, 90, 55]\n# Đếm số ngày có xác suất mưa >= 60%\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-25-so-ngay-mang-o",
+        "difficulty": "easy",
+        "topic": "Đếm và tìm kiếm",
+        "tags": ["python", "tin-hoc-11", "dem"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "mua = [20, 60, 75, 40, 90, 55]\ndem = 0\nfor x in mua:\n    if x >= 60:\n        dem = dem + 1\nprint(dem)",
+        "solutionNote": "Các giá trị 60, 75 và 90 đều đạt ngưỡng. Mỗi lần gặp một giá trị đạt ngưỡng, tăng bộ đếm thêm 1. (Thử thêm với ngưỡng `75%`: `2`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "3", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000026",
+      "type": "essay",
+      "title": "Bài 26. Tìm ghế trống",
+      "promptMd": "**Chuyên đề 11 — Đếm và tìm kiếm**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nMột hàng ghế có trạng thái `[1, 1, 0, 1, 0]`, với `1` là đã đặt và `0` là còn trống. In số ghế trống đầu tiên tính từ `1`. Nếu hết chỗ, in `-1`.\n\n> **Gợi ý:** Chỉ ghi số ghế khi kết quả vẫn bằng `-1`.\n\n### Kết quả mẫu\n```text\n3\n```\n\n> **Thử thêm:** Tất cả ghế đều đã đặt. Chương trình sẽ in gì?",
+      "starterCode": "a = [1, 1, 0, 1, 0]\n# Tìm số ghế trống đầu tiên (tính từ 1), hoặc -1 nếu hết chỗ\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-26-tim-ghe-trong",
+        "difficulty": "easy",
+        "topic": "Đếm và tìm kiếm",
+        "tags": ["python", "tin-hoc-11", "tim-kiem"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [1, 1, 0, 1, 0]\nghe = -1\nfor i in range(len(a)):\n    if a[i] == 0 and ghe == -1:\n        ghe = i + 1\nprint(ghe)",
+        "solutionNote": "Chỉ số 2 ứng với ghế số 3. Khi gặp ghế số 5, biến `ghe` đã có giá trị nên giữ nguyên. (Thử thêm khi tất cả ghế đã đặt: `-1`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "3", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000027",
+      "type": "essay",
+      "title": "Bài 27. Tiền ăn trưa",
+      "promptMd": "**Chuyên đề 12 — Chi tiêu và vận chuyển**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nChi phí ăn trưa trong 5 ngày là `[25, 32, 28, 30, 35]` nghìn đồng. In mức chi trung bình mỗi ngày và số tiền còn lại từ ngân sách `160` nghìn đồng. Số âm biểu thị phần vượt ngân sách.\n\n> **Gợi ý:** Dùng `statistics.mean` và một biến cộng dồn.\n\n### Kết quả mẫu\n```text\n30 10\n```\n\n> **Thử thêm:** Giảm ngân sách xuống `140` nghìn đồng. Chương trình sẽ in gì?",
+      "starterCode": "import statistics\nchi = [25, 32, 28, 30, 35]\n# In mức chi trung bình và số tiền còn lại từ ngân sách 160 nghìn đồng\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-27-tien-an-trua",
+        "difficulty": "easy",
+        "topic": "Chi tiêu và vận chuyển",
+        "tags": ["python", "tin-hoc-11", "statistics"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "import statistics\nchi = [25, 32, 28, 30, 35]\ntong = 0\nfor x in chi:\n    tong = tong + x\nprint(statistics.mean(chi), 160 - tong)",
+        "solutionNote": "Tổng chi 150 nghìn đồng. Chia 5 được 30, còn 160 trừ 150 bằng 10. (Thử thêm khi giảm ngân sách xuống `140`: `30 -10`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "30 10", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000028",
+      "type": "essay",
+      "title": "Bài 28. Kiểm tra kiện hàng",
+      "promptMd": "**Chuyên đề 12 — Chi tiêu và vận chuyển**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nKhối lượng các kiện là `[2, 5, 7, 1, 6]` kg. Tủ tự động chỉ nhận kiện từ `2` đến `5` kg, kể cả hai đầu mút. In danh sách số thứ tự các kiện được nhận, tính từ `1`.\n\n> **Gợi ý:** Kiểm tra đồng thời giới hạn dưới và giới hạn trên.\n\n### Kết quả mẫu\n```text\n[1, 2]\n```\n\n> **Thử thêm:** Kiện thứ ba nặng `4` kg. Chương trình sẽ in gì?",
+      "starterCode": "kg = [2, 5, 7, 1, 6]\n# In danh sách số thứ tự (từ 1) các kiện có khối lượng từ 2 đến 5 kg\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-28-kiem-tra-kien-hang",
+        "difficulty": "easy",
+        "topic": "Chi tiêu và vận chuyển",
+        "tags": ["python", "tin-hoc-11", "loc-du-lieu"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "kg = [2, 5, 7, 1, 6]\nnhan = []\nfor i in range(len(kg)):\n    if kg[i] >= 2 and kg[i] <= 5:\n        nhan.append(i + 1)\nprint(nhan)",
+        "solutionNote": "Chỉ hai kiện đầu nặng 2 kg và 5 kg. Thêm `i + 1` để lưu số thứ tự kiện. (Thử thêm khi kiện thứ ba nặng `4` kg: `[1, 2, 3]`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[1, 2]", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000029",
+      "type": "essay",
+      "title": "Bài 29. Chuyến xe còn kịp",
+      "promptMd": "**Chuyên đề 13 — Theo dõi thời gian**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nCác chuyến xe rời bến lúc `[5, 15, 30, 45]` phút sau 7 giờ. An đến lúc 7 giờ `16` phút và được lên xe nếu đến đúng giờ khởi hành. In số phút phải đợi chuyến gần nhất hoặc `-1` nếu hết chuyến.\n\n> **Gợi ý:** Dãy giờ đã tăng dần. Ghi thời gian chờ ở chuyến phù hợp đầu tiên.\n\n### Kết quả mẫu\n```text\n14\n```\n\n> **Thử thêm:** An đến lúc 7 giờ `30` phút. Chương trình sẽ in gì?",
+      "starterCode": "xe = [5, 15, 30, 45]\nden = 16\n# Tìm số phút An phải đợi chuyến gần nhất (hoặc -1 nếu hết chuyến)\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-29-chuyen-xe-con-kip",
+        "difficulty": "easy",
+        "topic": "Theo dõi thời gian",
+        "tags": ["python", "tin-hoc-11", "tim-kiem"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "xe = [5, 15, 30, 45]\nden = 16\ncho = -1\nfor x in xe:\n    if x >= den and cho == -1:\n        cho = x - den\nprint(cho)",
+        "solutionNote": "Chuyến đầu còn kịp là 7 giờ 30. An phải đợi 30 trừ 16 bằng 14 phút. (Thử thêm khi An đến lúc 7 giờ `30`: `0`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "14", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000030",
+      "type": "essay",
+      "title": "Bài 30. Nhật ký đọc sách",
+      "promptMd": "**Chuyên đề 13 — Theo dõi thời gian**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nSố trang đọc trong 6 ngày là `[12, 16, 16, 10, 18, 20]`. In danh sách những ngày đọc nhiều hơn hôm trước, đánh số từ `1`.\n\n> **Gợi ý:** Bắt đầu so sánh từ chỉ số `1` vì ngày đầu chưa có ngày trước đó.\n\n### Kết quả mẫu\n```text\n[2, 5, 6]\n```\n\n> **Thử thêm:** Ngày thứ ba đọc `17` trang. Chương trình sẽ in gì?",
+      "starterCode": "a = [12, 16, 16, 10, 18, 20]\n# In danh sách các ngày (đánh số từ 1) đọc nhiều hơn hôm trước\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-30-nhat-ky-doc-sach",
+        "difficulty": "easy",
+        "topic": "Theo dõi thời gian",
+        "tags": ["python", "tin-hoc-11", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [12, 16, 16, 10, 18, 20]\nngay = []\nfor i in range(1, len(a)):\n    if a[i] > a[i - 1]:\n        ngay.append(i + 1)\nprint(ngay)",
+        "solutionNote": "Ngày 3 bằng ngày 2 nên không tính. Ba lần tăng là 12 lên 16, 10 lên 18 và 18 lên 20. (Thử thêm khi ngày 3 đọc `17` trang: `[2, 3, 5, 6]`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[2, 5, 6]", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000031",
+      "type": "essay",
+      "title": "Bài 31. Ngày đủ tiền mua sách",
+      "promptMd": "**Chuyên đề 14 — Tích lũy và tính phí**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nLan có sẵn `20` nghìn đồng và tiết kiệm thêm `[10, 15, 5, 20, 10]` nghìn đồng theo từng ngày. Cuốn sách giá `65` nghìn đồng. In ngày đầu tiên đủ tiền và số tiền dư nếu mua ngay hôm đó. Nếu chưa đủ, in `-1 0`.\n\n> **Gợi ý:** Chỉ lưu tiền dư ở ngày đầu tiên đạt mục tiêu.\n\n### Kết quả mẫu\n```text\n4 5\n```\n\n> **Thử thêm:** Cuốn sách có giá `85` nghìn đồng. Chương trình sẽ in gì?",
+      "starterCode": "a = [10, 15, 5, 20, 10]\ntien = 20\ngia = 65\n# In ngày đầu tiên đủ tiền mua sách và số tiền dư (hoặc -1 0)\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-31-ngay-du-tien-mua-sach",
+        "difficulty": "medium",
+        "topic": "Tích lũy và tính phí",
+        "tags": ["python", "tin-hoc-11", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [10, 15, 5, 20, 10]\ntien = 20\ngia = 65\nngay = -1\ndu = 0\nfor i in range(len(a)):\n    tien = tien + a[i]\n    if tien >= gia and ngay == -1:\n        ngay = i + 1\n        du = tien - gia\nprint(ngay, du)",
+        "solutionNote": "Cuối ngày 3 có 50. Ngày 4 có 70 nên dư 5. Tiền tiết kiệm ngày 5 không làm thay đổi kết quả. (Thử thêm khi sách giá `85`: `-1 0`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "4 5", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000032",
+      "type": "essay",
+      "title": "Bài 32. Phí gửi xe",
+      "promptMd": "**Chuyên đề 14 — Tích lũy và tính phí**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nBốn xe gửi lần lượt `[30, 60, 75, 125]` phút. Giờ đầu giá `5` nghìn đồng. Mỗi giờ tiếp theo, dù chỉ một phần giờ, tính thêm `3` nghìn đồng. In phí từng xe và tổng thu theo nghìn đồng.\n\n> **Gợi ý:** Đổi số phút từng xe thành số giờ tính phí bằng `math.ceil`.\n\n### Kết quả mẫu\n```text\n[5, 5, 8, 11] 29\n```\n\n> **Thử thêm:** Xe cuối gửi đúng `120` phút. Chương trình sẽ in gì?",
+      "starterCode": "import math\nphut = [30, 60, 75, 125]\n# In danh sách phí gửi từng xe và tổng thu theo nghìn đồng\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-32-phi-gui-xe",
+        "difficulty": "medium",
+        "topic": "Tích lũy và tính phí",
+        "tags": ["python", "tin-hoc-11", "math", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "import math\nphut = [30, 60, 75, 125]\nphi = []\ntong = 0\nfor x in phut:\n    gio = math.ceil(x / 60)\n    tien = 5 + (gio - 1) * 3\n    phi.append(tien)\n    tong = tong + tien\nprint(phi, tong)",
+        "solutionNote": "Xe gửi 125 phút được tính 3 giờ, gồm 1 giờ đầu và 2 giờ thêm. Tổng thu bằng `5 + 5 + 8 + 11`. (Thử thêm khi xe cuối gửi `120` phút: `[5, 5, 8, 8] 26`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[5, 5, 8, 11] 29", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000033",
+      "type": "essay",
+      "title": "Bài 33. Ngày dùng nhiều điện nhất",
+      "promptMd": "**Chuyên đề 15 — So sánh hai phần tử liền nhau**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nCông tơ lúc đầu và cuối mỗi ngày lần lượt chỉ `[100, 105, 113, 117, 125]` kWh. In ngày đầu tiên có mức tiêu thụ cao nhất và số kWh tiêu thụ ngày đó.\n\n> **Gợi ý:** Lấy chỉ số cuối ngày trừ chỉ số liền trước. Nếu bằng kỷ lục cũ, giữ ngày cũ.\n\n### Kết quả mẫu\n```text\n2 8\n```\n\n> **Thử thêm:** Chỉ số cuối cùng là `126` kWh. Chương trình sẽ in gì?",
+      "starterCode": "a = [100, 105, 113, 117, 125]\n# Tìm ngày đầu tiên dùng nhiều điện nhất và số kWh ngày đó\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-33-ngay-dung-nhieu-dien-nhat",
+        "difficulty": "medium",
+        "topic": "So sánh hai phần tử liền nhau",
+        "tags": ["python", "tin-hoc-11", "tim-kiem"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [100, 105, 113, 117, 125]\nnhieu = -1\nfor i in range(1, len(a)):\n    dung = a[i] - a[i - 1]\n    if dung > nhieu:\n        nhieu = dung\n        ngay = i\nprint(ngay, nhieu)",
+        "solutionNote": "Bốn ngày dùng `5, 8, 4, 8` kWh. Dùng dấu lớn hơn để giữ ngày 2 khi ngày 4 cũng đạt `8` kWh. (Thử thêm khi chỉ số cuối là `126`: `4 9`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "2 8", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000034",
+      "type": "essay",
+      "title": "Bài 34. Hai ghế liền nhau",
+      "promptMd": "**Chuyên đề 15 — So sánh hai phần tử liền nhau**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nDãy ghế `[1, 0, 0, 0, 1, 0, 0]` dùng `0` cho ghế trống và `1` cho ghế đã đặt. In danh sách số ghế bắt đầu của mọi cặp trống liền nhau. Các cặp có thể chung một ghế. Đánh số từ `1`.\n\n> **Gợi ý:** Chỉ duyệt đến chỉ số áp chót để luôn có thể xét ghế tiếp theo.\n\n### Kết quả mẫu\n```text\n[2, 3, 6]\n```\n\n> **Thử thêm:** Ghế số `3` đã được đặt. Chương trình sẽ in gì?",
+      "starterCode": "a = [1, 0, 0, 0, 1, 0, 0]\n# In danh sách số ghế bắt đầu (từ 1) của mọi cặp ghế trống liền nhau\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-34-hai-ghe-lien-nhau",
+        "difficulty": "medium",
+        "topic": "So sánh hai phần tử liền nhau",
+        "tags": ["python", "tin-hoc-11", "mang-mot-chieu"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [1, 0, 0, 0, 1, 0, 0]\ncap = []\nfor i in range(len(a) - 1):\n    if a[i] == 0 and a[i + 1] == 0:\n        cap.append(i + 1)\nprint(cap)",
+        "solutionNote": "Ba cặp là `(2, 3)`, `(3, 4)` và `(6, 7)`. Cặp giữa vẫn hợp lệ vì chỉ đang tìm các lựa chọn. (Thử thêm khi ghế số `3` đã đặt: `[6]`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[2, 3, 6]", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000035",
+      "type": "essay",
+      "title": "Bài 35. Thử thách đi bộ",
+      "promptMd": "**Chuyên đề 16 — Theo dõi mục tiêu và lọc dữ liệu**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nSố bước trong 7 ngày là `[6000, 8000, 5000, 6500, 7000, 9000, 4000]`. In số ngày liên tiếp dài nhất đạt ít nhất `6000` bước mỗi ngày.\n\n> **Gợi ý:** Giữ hai biến đếm cho chuỗi hiện tại và kỷ lục. Khi hụt mục tiêu, đặt lại chuỗi hiện tại.\n\n### Kết quả mẫu\n```text\n3\n```\n\n> **Thử thêm:** Ngày thứ ba đi được `6000` bước. Chương trình sẽ in gì?",
+      "starterCode": "a = [6000, 8000, 5000, 6500, 7000, 9000, 4000]\n# Tìm số ngày liên tiếp dài nhất đạt >= 6000 bước/ngày\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-35-thu-thach-di-bo",
+        "difficulty": "medium",
+        "topic": "Theo dõi mục tiêu và lọc dữ liệu",
+        "tags": ["python", "tin-hoc-11", "vong-lap"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "a = [6000, 8000, 5000, 6500, 7000, 9000, 4000]\nlien = 0\nky_luc = 0\nfor x in a:\n    if x >= 6000:\n        lien = lien + 1\n    else:\n        lien = 0\n    if lien > ky_luc:\n        ky_luc = lien\nprint(ky_luc)",
+        "solutionNote": "Đếm lần lượt được `1, 2, 0, 1, 2, 3, 0`. Chuỗi dài nhất kéo dài từ ngày 4 đến ngày 6. (Thử thêm khi ngày thứ ba đạt `6000`: `6`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "3", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000036",
+      "type": "essay",
+      "title": "Bài 36. Bàn tròn vừa phòng",
+      "promptMd": "**Chuyên đề 16 — Theo dõi mục tiêu và lọc dữ liệu**\n\n> Dùng vòng lặp `for` khi cần duyệt mảng.\n\n### Yêu cầu\nBa bàn tròn có đường kính `[1.2, 1.6, 1.4]` m. Chỉ nhận bàn có diện tích mặt bàn không quá `1.6` m². In danh sách đường kính phù hợp theo thứ tự ban đầu và tổng diện tích của các bàn đó, làm tròn tổng đến 2 chữ số thập phân.\n\n> **Gợi ý:** Tính diện tích bằng bán kính. Chỉ cộng diện tích khi bàn đạt điều kiện.\n\n### Kết quả mẫu\n```text\n[1.2, 1.4] 2.67\n```\n\n> **Thử thêm:** Giảm giới hạn diện tích xuống `1.2` m². Chương trình sẽ in gì?",
+      "starterCode": "import math\nban = [1.2, 1.6, 1.4]\n# Lọc bàn có diện tích <= 1.6 m², in danh sách đường kính và tổng diện tích làm tròn 2 chữ số\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-36-ban-tron-vua-phong",
+        "difficulty": "medium",
+        "topic": "Theo dõi mục tiêu và lọc dữ liệu",
+        "tags": ["python", "tin-hoc-11", "math", "loc-du-lieu"],
+        "judgeMode": "stdin",
+        "codeRules": [],
+        "referenceCode": "import math\nban = [1.2, 1.6, 1.4]\nchon = []\ntong = 0\nfor d in ban:\n    s = math.pi * (d / 2) ** 2\n    if s <= 1.6:\n        chon.append(d)\n        tong = tong + s\nprint(chon, round(tong, 2))",
+        "solutionNote": "Bàn `1,6` m có diện tích khoảng `2,01` m² nên bị loại. Hai bàn còn lại có tổng diện tích $0,85\\pi$ m². (Thử thêm khi giới hạn là `1.2` m²: `[1.2] 1.13`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[1.2, 1.4] 2.67", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000037",
+      "type": "essay",
+      "title": "Bài 37. Xếp sách lên kệ",
+      "promptMd": "**Chuyên đề 17 — Sắp xếp và xếp hạng**\n\n> Tự đổi chỗ bằng hai vòng `for` và biến tạm (không dùng `sort()` hoặc `sorted()`).\n\n### Yêu cầu\nCác cuốn sách cao `[24, 18, 22, 18, 27]` cm. Xếp từ thấp đến cao rồi in mảng đã xếp và chênh lệch giữa cuốn cao nhất với thấp nhất.\n\n> **Gợi ý:** Sau khi xếp, lấy phần tử cuối trừ phần tử đầu.\n\n### Kết quả mẫu\n```text\n[18, 18, 22, 24, 27] 9\n```\n\n> **Thử thêm:** Cuốn cuối cao `30` cm. Chương trình sẽ in gì?",
+      "starterCode": "a = [24, 18, 22, 18, 27]\n# Tự sắp xếp tăng dần bằng hai vòng for và biến tạm, sau đó in mảng và độ chênh lệch\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-37-xep-sach-len-ke",
+        "difficulty": "medium",
+        "topic": "Sắp xếp và xếp hạng",
+        "tags": ["python", "tin-hoc-11", "sap-xep"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort"],
+        "referenceCode": "a = [24, 18, 22, 18, 27]\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] > a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\nprint(a, a[len(a) - 1] - a[0])",
+        "solutionNote": "Hai cuốn 18 cm đều được giữ. Chênh lệch là 27 trừ 18 bằng 9 cm. (Thử thêm khi cuốn cuối cao `30` cm: `[18, 18, 22, 24, 30] 12`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[18, 18, 22, 24, 27] 9", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000038",
+      "type": "essay",
+      "title": "Bài 38. Chọn ảnh triển lãm",
+      "promptMd": "**Chuyên đề 17 — Sắp xếp và xếp hạng**\n\n> Tự đổi chỗ bằng hai vòng `for` và biến tạm (không dùng `sort()` hoặc `sorted()`).\n\n### Yêu cầu\nNăm bức ảnh nhận `[15, 24, 18, 24, 12]` phiếu. Chọn hai ảnh có số phiếu cao nhất và tất cả ảnh đồng điểm với ảnh thứ hai. In mảng phiếu giảm dần và số ảnh được chọn.\n\n> **Gợi ý:** Sau khi xếp, lấy `a[1]` làm ngưỡng rồi đếm số phần tử đạt ngưỡng.\n\n### Kết quả mẫu\n```text\n[24, 24, 18, 15, 12] 2\n```\n\n> **Thử thêm:** Đổi số phiếu thành `[18, 18, 18, 24, 12]`. Chương trình sẽ in gì?",
+      "starterCode": "a = [15, 24, 18, 24, 12]\n# Tự sắp xếp giảm dần bằng hai vòng for và biến tạm, sau đó đếm số ảnh đạt ngưỡng a[1]\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-38-chon-anh-trien-lam",
+        "difficulty": "medium",
+        "topic": "Sắp xếp và xếp hạng",
+        "tags": ["python", "tin-hoc-11", "sap-xep", "dem"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort"],
+        "referenceCode": "a = [15, 24, 18, 24, 12]\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] < a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\ndem = 0\nfor x in a:\n    if x >= a[1]:\n        dem = dem + 1\nprint(a, dem)",
+        "solutionNote": "Ảnh thứ hai có 24 phiếu. Hai ảnh đạt mức này. Nếu ngưỡng là 18 và có ba ảnh cùng 18 phiếu, cả ba cùng được chọn. (Thử thêm với `[18, 18, 18, 24, 12]`: `[24, 18, 18, 18, 12] 4`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[24, 24, 18, 15, 12] 2", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000039",
+      "type": "essay",
+      "title": "Bài 39. Giao hàng trong buổi sáng",
+      "promptMd": "**Chuyên đề 18 — Lọc và tính trung bình**\n\n> Tự đổi chỗ bằng hai vòng `for` và biến tạm (không dùng `sort()` hoặc `sorted()`).\n\n### Yêu cầu\nCác đơn cần `[35, 15, 50, 20, 10]` phút. Chỉ giữ đơn không quá `30` phút. In thời gian các đơn được giữ theo thứ tự ngắn đến dài và tổng số phút cần làm.\n\n> **Gợi ý:** Lọc vào một mảng mới rồi sắp xếp mảng đó.\n\n### Kết quả mẫu\n```text\n[10, 15, 20] 45\n```\n\n> **Thử thêm:** Chỉ giữ đơn không quá `10` phút. Chương trình sẽ in gì?",
+      "starterCode": "don = [35, 15, 50, 20, 10]\n# Lọc đơn <= 30 phút, tự sắp xếp tăng dần và in tổng số phút\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-39-giao-hang-trong-buoi-sang",
+        "difficulty": "medium",
+        "topic": "Lọc và tính trung bình",
+        "tags": ["python", "tin-hoc-11", "loc-du-lieu", "sap-xep"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort"],
+        "referenceCode": "don = [35, 15, 50, 20, 10]\na = []\ntong = 0\nfor x in don:\n    if x <= 30:\n        a.append(x)\n        tong = tong + x\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] > a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\nprint(a, tong)",
+        "solutionNote": "Giữ 15, 20 và 10 phút. Sau khi đổi chỗ, đơn 10 phút đứng đầu. Tổng thời gian vẫn là 45 phút. (Thử thêm khi giữ đơn <= `10` phút: `[10] 10`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[10, 15, 20] 45", "weight": 1 }
+        ]
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-000000000040",
+      "type": "essay",
+      "title": "Bài 40. Điểm thi nhảy",
+      "promptMd": "**Chuyên đề 18 — Lọc và tính trung bình**\n\n> Tự đổi chỗ bằng hai vòng `for` và biến tạm (không dùng `sort()` hoặc `sorted()`).\n\n### Yêu cầu\nNăm giám khảo cho điểm `[8, 6, 9, 7, 9]`. Bỏ đúng một điểm thấp nhất và một điểm cao nhất. In ba điểm còn lại theo thứ tự tăng dần và điểm trung bình làm tròn đến 2 chữ số thập phân.\n\n> **Gợi ý:** Xếp tăng dần, lấy ba phần tử ở giữa và dùng `statistics.mean`.\n\n### Kết quả mẫu\n```text\n[7, 8, 9] 8\n```\n\n> **Thử thêm:** Giám khảo đầu tiên cho `7` điểm. Chương trình sẽ in gì?",
+      "starterCode": "import statistics\na = [8, 6, 9, 7, 9]\n# Tự sắp xếp tăng dần, bỏ điểm đầu và cuối rồi in 3 điểm giữa cùng trung bình cộng\n",
+      "points": 1,
+      "sourceProblemId": null,
+      "judgeSpec": {
+        "slug": "tin11-bai-40-diem-thi-nhay",
+        "difficulty": "medium",
+        "topic": "Lọc và tính trung bình",
+        "tags": ["python", "tin-hoc-11", "sap-xep", "statistics"],
+        "judgeMode": "stdin",
+        "codeRules": ["no_sort"],
+        "referenceCode": "import statistics\na = [8, 6, 9, 7, 9]\nfor i in range(len(a) - 1):\n    for j in range(i + 1, len(a)):\n        if a[i] > a[j]:\n            tam = a[i]\n            a[i] = a[j]\n            a[j] = tam\ngiua = [a[1], a[2], a[3]]\nprint(giua, round(statistics.mean(giua), 2))",
+        "solutionNote": "Sau khi xếp được `[6, 7, 8, 9, 9]`. Chỉ bỏ một điểm 9 nên vẫn còn một điểm 9 trong nhóm tính trung bình. (Thử thêm khi giám khảo đầu cho `7` điểm: `[7, 7, 9] 7.67`)",
+        "tests": [
+          { "visibility": "sample", "input": "", "expected": "[7, 8, 9] 8", "weight": 1 }
+        ]
+      }
+    }
+  ]
+}

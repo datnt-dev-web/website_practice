@@ -6,6 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { classroomPracticeInputSchema, problemDraftSchema } from '@starter/shared';
 
 const requireApi = createRequire(new URL('../../apps/api/package.json', import.meta.url));
@@ -15,6 +17,8 @@ function parseCliArgs(argv) {
   const options = {
     classCode: null,
     classroomId: null,
+    dataset: null,
+    set: null,
     all: false,
     update: false,
   };
@@ -33,6 +37,14 @@ function parseCliArgs(argv) {
       options.classroomId = arg.slice('--classroom-id='.length).trim();
     } else if (arg === '--classroom-id' && argv[i + 1]) {
       options.classroomId = argv[++i].trim();
+    } else if (arg.startsWith('--dataset=')) {
+      options.dataset = arg.slice('--dataset='.length).trim();
+    } else if (arg === '--dataset' && argv[i + 1]) {
+      options.dataset = argv[++i].trim();
+    } else if (arg.startsWith('--set=')) {
+      options.set = arg.slice('--set='.length).trim();
+    } else if (arg === '--set' && argv[i + 1]) {
+      options.set = argv[++i].trim();
     }
   }
 
@@ -61,7 +73,11 @@ if (!process.env.DATABASE_URL) {
 }
 
 const cli = parseCliArgs(process.argv.slice(2));
-const datasetPath = new URL('../data/de-on-tap-python-tin11.json', import.meta.url);
+const datasetPath = cli.dataset
+  ? pathToFileURL(resolve(process.cwd(), cli.dataset))
+  : cli.set === '2'
+    ? new URL('../data/de-on-tap-python-tin11-so-2.json', import.meta.url)
+    : new URL('../data/de-on-tap-python-tin11.json', import.meta.url);
 const rawDataset = JSON.parse(readFileSync(datasetPath, 'utf8'));
 
 const client = new Client({
@@ -108,7 +124,7 @@ try {
   await client.query('BEGIN');
 
   for (const classroom of targetClassrooms) {
-    const topicName = 'Ôn tập Python - Tin học 11';
+    const topicName = rawDataset.classroomTopicName || 'Ôn tập Python - Tin học 11';
     const existingTopic = await client.query(
       'SELECT id FROM classroom_topics WHERE classroom_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1',
       [classroom.id, topicName],
